@@ -12,13 +12,18 @@ scripts:
 <div class="letterloom">
  <div id="playScreen">
  <div class="game-layout">
- <section class="game" aria-label="Word game">
+ <section class="game" id="playBoard" aria-label="Word game">
    <div class="game-head"><div><span class="eyebrow">Your word</span><div id="wordLength" class="minor">0 of 10 tiles used</div></div><div class="score" aria-live="polite"><span class="eyebrow">Score</span><strong id="score">0</strong><span class="score-unit">pts</span></div></div>
    <div class="slots" id="slots" aria-label="Your word, drop letters here"></div>
    <div class="feedback" id="feedback" aria-live="polite"></div>
    <div class="rack-head"><span class="eyebrow">Your tiles</span></div>
    <div class="rack" id="rack" aria-label="Available letters"></div>
    <div class="controls"><button class="secondary" id="shuffle" type="button"><span aria-hidden="true">⤨</span> Shuffle</button><button class="secondary" id="clear" type="button"><span aria-hidden="true">↺</span> Clear</button><button class="quiet" id="rulesBtn" type="button" hidden>How to play</button></div>
+   <div class="rack-share" id="rackShare" hidden>
+     <a id="shareLink">Share this rack</a>
+     <button id="copyShareLink" class="secondary" type="button">Copy link</button>
+     <span id="shareStatus" class="minor" role="status"></span>
+   </div>
  </section>
  <aside class="hunt-panel" aria-labelledby="hunt-title">
    <div class="hunt-top"><h2 id="hunt-title">Words found</h2><span id="foundRatio" class="hunt-ratio" aria-live="polite">0</span></div>
@@ -35,7 +40,7 @@ scripts:
    <div id="resultContent"></div>
  </section>
 <footer class="game-footer"><span>[Prototype]</span><button class="footer-link" id="creditsBtn" type="button">Word list &amp; credits</button></footer>
-<dialog id="rules"><div class="dialog-top"><h2>How to play</h2><button class="close" aria-label="Close">×</button></div><ol><li>Start with a shuffled rack made from an eight-letter word and two extra letters from the bag. Each rack has three to five vowels, at least five consonants and no more than two of any letter.</li><li>Drag or tap tiles to build a word. Drag them to reorder, or tap a placed tile to return it. You can also type letters and use Backspace.</li><li>Each tile has a point value. DL doubles the letter on that slot; TL triples it. Words start at position one, so the order of letters matters. Words must contain at least two letters and appear in our word list.</li><li>Valid words are added to your list automatically. Keep adding, removing or rearranging tiles to discover more words, or use Clear to return all tiles to the rack. Each word counts once.</li></ol><p>Keep finding words until you are done. Finish round reveals your best score percentile (including ties), the percentage of words you found, the best available word and the score distribution. Finding every possible word finishes the round automatically. You can start with new letters after finishing.</p><button class="primary dismiss">Got it</button></dialog>
+<dialog id="rules"><div class="dialog-top"><h2>How to play</h2><button class="close" aria-label="Close">×</button></div><ol><li>Start with a shuffled rack.</li><li>Drag or tap tiles to build a word. Drag them to reorder, or tap a placed tile to return it. You can also type letters and use Backspace.</li><li>Each tile has a point value. DL doubles the letter on that slot; TL triples it. Words start at position one, so the order of letters matters. Words must contain at least two letters and appear in our word list.</li><li>Valid words are added to your list automatically. Keep adding, removing or rearranging tiles to discover more words, or use Clear to return all tiles to the rack. Each word counts once.</li></ol><p>Keep finding words until you are done. Finish round reveals your best score percentile (including ties), the percentage of words you found, the best available word and the score distribution. Finding every possible word finishes the round automatically. You can start with new letters after finishing.</p><button class="primary dismiss">Got it</button></dialog>
 <dialog id="credits"><div class="dialog-top"><h2>Word list &amp; credits</h2><button class="close" aria-label="Close">×</button></div><p>Letter Loom uses the ENABLE (Enhanced North American Benchmark Lexicon) public-domain word list, credited to M. Cooper, Alan Beale and contributors.</p><p>We include entries of 2–10 ASCII letters. ENABLE is primarily North American English and includes some obscure and potentially offensive words.</p><p><a href="https://github.com/dolph/dictionary/blob/master/enable1.txt" target="_blank" rel="noopener">Word list source</a> · <a href="https://docs.oracle.com/cloud/latest/big-data-discovery-cloud/BDDLG/cl_aspell_english_word_list.htm" target="_blank" rel="noopener">Public-domain notice</a></p><p>Letter Loom is an independent word game, with original tile weights and visual design.</p><button class="primary dismiss">Close</button></dialog>
 <!--
 ENABLE (Enhanced North American Benchmark Lexicon)

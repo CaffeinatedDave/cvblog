@@ -5,6 +5,7 @@ const letters = {
 };
 const bag=Object.entries(letters).flatMap(([letter,[quantity]])=>Array(quantity).fill(letter));
 const score=(word,multipliers=[])=>[...word].reduce((sum,letter,i)=>sum+letters[letter][1]*(multipliers[i]??1),0);
+const makeTile=(letter,id)=>({id,letter,points:letters[letter][1]});
 const vowels=new Set('AEIOU');
 function draw(random=Math.random){
  // Reject whole racks, rather than forcing specific tiles or positions.
@@ -119,16 +120,33 @@ function drawSeededRack(entries,random=Math.random){
   const vowelCount=selected.filter(letter=>vowels.has(letter)).length;
   if(vowelCount<3||vowelCount>5||[...counts.values()].some(n=>n>2))continue;
   const extra=selected.slice(8);
-  const tiles=shuffle(selected,random).map((letter,id)=>({id,letter,points:letters[letter][1]}));
+  const tiles=shuffle(selected,random).map(makeTile);
   return {tiles,seed,extra};
  }
  throw new Error('Unable to generate a balanced eight-letter seed rack');
 }
-function newRack(entries,random=Math.random){
- const {tiles,seed,extra}=drawSeededRack(entries,random);
- const multipliers=drawMultipliers(random);
+function newRack(entries,{rackLetters,slotMultipliers}={},random=Math.random){
+ const tiles=rackLetters?Array.from(rackLetters,makeTile):drawSeededRack(entries,random).tiles;
+ const multipliers=slotMultipliers??drawMultipliers(random);
  const playable=playableWords(tiles,entries,multipliers);
- return {tiles,seed,extra,multipliers,playable,best:playable[0]};
+ return {tiles,multipliers,playable,best:playable[0]};
+}
+
+// A shared rack contains ten letters followed by ten slot multipliers (1–3).
+function encodeRack(tiles,multipliers){
+ const rackLetters=tiles.map(tile=>tile.letter).join('');
+ return btoa(rackLetters+multipliers.join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+}
+function readSharedRack(searchParams){
+ const token=searchParams.get('rack');
+ if(token&&/^[A-Za-z0-9_-]{27}$/.test(token)){
+  const decoded=atob(token.replaceAll('-','+').replaceAll('_','/'));
+  if(/^[A-Z]{10}[123]{10}$/.test(decoded)){
+   return {rackLetters:decoded.slice(0,10),slotMultipliers:Array.from(decoded.slice(10),Number)};
+  }
+ }
+ const legacyLetters=searchParams.get('letters');
+ if(legacyLetters&&/^[A-Za-z]{10}$/.test(legacyLetters))return {rackLetters:legacyLetters.toUpperCase()};
 }
 
 const $=id=>document.getElementById(id);
@@ -172,9 +190,18 @@ function move(id,destination,index){
  registerSelection();render();
 }
 function toggle(id,focus=false){if(placed.includes(id))move(id,'rack');else move(id,'word');if(focus&&!locked)document.querySelector('[data-tile="'+id+'"]')?.focus({preventScroll:true})}
-function start(){
+function start(sharedRack){
  if(!ready)return;
- const rack=newRack(entries);tiles=rack.tiles;best=rack.best;multipliers=rack.multipliers;playable=rack.playable;hunt=createHunt(playable);lastAdded=null;order=tiles.map(t=>t.id);placed=[];locked=false;
+ const rack=newRack(entries,sharedRack);tiles=rack.tiles;best=rack.best;multipliers=rack.multipliers;playable=rack.playable;hunt=createHunt(playable);lastAdded=null;order=tiles.map(t=>t.id);placed=[];locked=false;
+ const shareURL=new URL(window.location.href);
+ shareURL.search='';
+ shareURL.hash='';
+ shareURL.searchParams.set('rack',encodeRack(tiles,multipliers));
+ $('shareLink').href=shareURL.href;
+ $('shareStatus').textContent='';
+ const rackShare=$('rackShare');
+ $('playBoard').append(rackShare);
+ rackShare.hidden=false;
  result.hidden=true;resultContent.replaceChildren();$('playScreen').hidden=false;$('rulesBtn').hidden=false;render();renderHunt();
 }
 const fmt=n=>n.toLocaleString('en-GB');
@@ -238,12 +265,14 @@ function makeDistribution(groups,bestPoints){
  const units=document.createElement('div');units.className='chart-units';units.textContent='Points per word';
  section.append(header,detail,axisLayout,units);return section;
 }
-function finish(){
- if(locked||!ready||!hunt)return;
+function renderResults(){
+ if(!playable.length){
+  const message=document.createElement('p');
+  message.textContent='There are no playable words in this rack.';
+  resultContent.replaceChildren(message);
+  return;
+ }
  const found=hunt.foundWords(),highest=found[0],word=highest?.word??'No words found',points=highest?.points??0,stats=distributionFor(playable,points);
- locked=true;cleanDrag();
- $('playScreen').hidden=true;$('rulesBtn').hidden=true;
- $('result-title').textContent=hunt.complete?'Every word found!':'Round complete';
  const summary=document.createElement('div');summary.className='result-metrics';
  function metric(label,pct,description){
   const item=document.createElement('div');item.className='result-metric';
@@ -260,7 +289,15 @@ function finish(){
  grid.append(makeCard('Your best word',word,points,false),makeCard('Best possible word',best.word,best.points,true));
  const groups=huntDistribution(playable,found);
  const bonusSummary=document.createElement('p');bonusSummary.className='results-bonuses';const labels=multipliers.flatMap((m,i)=>m>1?[(m===2?'DL':'TL')+' at position '+(i+1)]:[]);bonusSummary.textContent=labels.length?'Round bonuses: '+labels.join(' · '):'No letter bonuses this round.';
- resultContent.replaceChildren(summary,grid,bonusSummary,makeDistribution(groups,highest?points:null));result.hidden=false;
+ resultContent.replaceChildren(summary,grid,bonusSummary,makeDistribution(groups,highest?points:null));
+}
+function finish(){
+ if(locked||!ready||!hunt)return;
+ locked=true;cleanDrag();
+ $('playScreen').hidden=true;$('rulesBtn').hidden=true;
+ $('result-title').textContent=hunt.complete?'Every word found!':'Round complete';
+ resultContent.before($('rackShare'));
+ renderResults();result.hidden=false;
  $('result-title').focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'});
 }
 for(const container of [rackEl,slotsEl]){
@@ -295,7 +332,27 @@ $('shuffle').addEventListener('click',()=>{
  const unused=order.filter(id=>!placed.includes(id));for(let i=unused.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[unused[i],unused[j]]=[unused[j],unused[i]]}
  order=order.map(id=>placed.includes(id)?id:unused.shift());render();
 });
-$('clear').addEventListener('click',()=>{placed=[];lastAdded=null;render()});$('endRound').addEventListener('click',finish);$('reload').addEventListener('click',()=>{start();window.scrollTo({top:0,behavior:'instant'})});
+$('clear').addEventListener('click',()=>{placed=[];lastAdded=null;render()});$('endRound').addEventListener('click',finish);
+$('reload').addEventListener('click',()=>{
+ const url=new URL(window.location.href);
+ if(url.searchParams.has('rack')||url.searchParams.has('letters')){
+  url.searchParams.delete('rack');
+  url.searchParams.delete('letters');
+  window.history.replaceState(window.history.state,'',url);
+ }
+ start();window.scrollTo({top:0,behavior:'instant'});
+});
+$('copyShareLink').addEventListener('click',async()=>{
+ const link=$('shareLink').href;
+ let message;
+ try{
+  await navigator.clipboard.writeText(link);
+  message='Link copied.';
+ }catch{
+  message='Couldn’t copy. You can copy the address from the share link.';
+ }
+ if($('shareLink').href===link)$('shareStatus').textContent=message;
+});
 document.addEventListener('keydown',e=>{
  if(!ready||locked||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
  if(/^[a-zA-Z]$/.test(e.key)){const id=order.find(i=>!placed.includes(i)&&getTile(i).letter===e.key.toUpperCase());if(id!==undefined){e.preventDefault();move(id,'word')}}
@@ -310,7 +367,8 @@ try{
  if(!response.ok)throw new Error('Word list request failed (HTTP '+response.status+')');
  entries=compile(await response.text());
  if(entries.length<100000)throw new Error('Word list incomplete');
- ready=true;start();$('loadingPanel').hidden=true;
+ const sharedRack=readSharedRack(new URLSearchParams(window.location.search));
+ ready=true;start(sharedRack);$('loadingPanel').hidden=true;
 }catch(error){console.error(error);ready=false;$('loadStatus').textContent='Word list could not load. Refresh the page to retry.';feedback.textContent='Unable to start the game.';feedback.classList.add('error')}
 
 })();

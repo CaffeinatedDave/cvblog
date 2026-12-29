@@ -398,6 +398,27 @@ html[data-theme="dark"] .letterloom {
   flex: none;
 }
 
+.letterloom .rack-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.letterloom .game-layout .rack-share {
+  margin-top: 12px;
+}
+
+.letterloom .result .rack-share {
+  margin-bottom: 16px;
+}
+
+.letterloom .rack-share a {
+  color: var(--loom-score);
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
 .letterloom :is(.result-metrics, .result-grid) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
