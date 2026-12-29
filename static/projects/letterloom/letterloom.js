@@ -1,0 +1,316 @@
+(async()=>{
+"use strict";
+const letters = {
+ A:[9,1], B:[3,4], C:[4,3], D:[4,2], E:[12,1], F:[3,4], G:[3,3], H:[4,3], I:[8,1], J:[1,9], K:[2,5], L:[5,2], M:[3,3], N:[7,2], O:[8,1], P:[3,4], Q:[1,12], R:[7,1], S:[6,1], T:[7,1], U:[4,2], V:[2,5], W:[3,4], X:[1,9], Y:[3,4], Z:[1,10]
+};
+const bag=Object.entries(letters).flatMap(([letter,[quantity]])=>Array(quantity).fill(letter));
+const score=(word,multipliers=[])=>[...word].reduce((sum,letter,i)=>sum+letters[letter][1]*(multipliers[i]??1),0);
+const vowels=new Set('AEIOU');
+function draw(random=Math.random){
+ // Reject whole racks, rather than forcing specific tiles or positions.
+ // This preserves the bag's weighted distribution conditional on 3–5 vowels (5–7 consonants).
+ for(let attempt=0;attempt<500;attempt++){
+  const pool=[...bag];
+  const tiles=Array.from({length:10},(_,id)=>{
+   const [letter]=pool.splice(Math.floor(random()*pool.length),1); return {id,letter,points:letters[letter][1]};
+  });
+  const vowelCount=tiles.filter(tile=>vowels.has(tile.letter)).length;
+  if(vowelCount>=3&&vowelCount<=5)return tiles;
+ }
+ throw new Error('Unable to draw a rack containing three to five vowels');
+}
+const rank=(a,b)=>b.points-a.points||b.word.length-a.word.length||a.word.localeCompare(b.word);
+function compile(text){
+ return [...new Set(text.split(/\s+/).filter(w=>/^[A-Z]{2,10}$/.test(w)))].map(word=>{
+ const counts=new Uint8Array(26); for(const l of word)counts[l.charCodeAt(0)-65]++;
+ return {word,points:score(word),counts:[...counts].flatMap((n,i)=>n?[[i,n]]:[])};
+ }).sort(rank);
+}
+function matcher(tiles){
+ const counts=new Uint8Array(26);for(const tile of tiles)counts[tile.letter.charCodeAt(0)-65]++;
+ return entry=>entry.counts.every(([i,n])=>counts[i]>=n);
+}
+function bestWord(tiles,entries,multipliers){return multipliers?playableWords(tiles,entries,multipliers)[0]??null:entries.find(matcher(tiles))||null}
+function playableWords(tiles,entries,multipliers){
+ const results=entries.filter(matcher(tiles));
+ return multipliers?results.map(entry=>({...entry,points:score(entry.word,multipliers)})).sort(rank):results;
+}
+// Count each distinct playable dictionary word once, not physical tile permutations.
+function distributionFor(playable,points){
+ const histogram=new Map();let total=0,higher=0,equal=0;
+ for(const entry of playable){
+  histogram.set(entry.points,(histogram.get(entry.points)||0)+1);total++;
+  if(entry.points>points)higher++;else if(entry.points===points)equal++;
+ }
+ const lower=total-higher-equal;
+ const groups=[...histogram].sort(([a],[b])=>b-a).map(([points,count])=>({points,count}));
+ return {groups,total,higher,equal,lower,atOrBelow:lower+equal,percentile:total?(lower+equal)*100/total:0};
+}
+// Compare the discovered words against each attainable score, including ties.
+function huntDistribution(playable,foundWords){
+ const histogram=new Map(),found=new Set(foundWords.map(entry=>entry.word));
+ for(const entry of playable){
+  if(!histogram.has(entry.points))histogram.set(entry.points,{points:entry.points,found:0,unfound:0,total:0});
+  const group=histogram.get(entry.points);group.total++;group[found.has(entry.word)?'found':'unfound']++;
+ }
+ return [...histogram.values()].sort((a,b)=>a.points-b.points);
+}
+function scoreDistribution(tiles,entries,points,multipliers){return distributionFor(playableWords(tiles,entries,multipliers),points)}
+// All accepted entries are unique; compiled order is score descending, length descending, then word.
+function createHunt(playable){
+ const valid=new Map(playable.map(entry=>[entry.word,entry])),found=new Set();
+ return {
+  total:valid.size,
+  has:word=>valid.has(word),
+  isFound:word=>found.has(word),
+  get count(){return found.size},
+  add(word){
+   if(!valid.has(word))return {status:'invalid'};
+   if(found.has(word))return {status:'duplicate'};
+   found.add(word);return {status:'added',entry:valid.get(word)};
+  },
+  foundWords:()=>playable.filter(entry=>found.has(entry.word)),
+  get complete(){return found.size===valid.size&&valid.size>0}
+ };
+}
+// Choose bonuses independently of the letters. Two slots maximum within the
+// opening eight, with a separate rare bonus at slot nine or ten.
+function drawMultipliers(random=Math.random){
+ const multipliers=Array(10).fill(1),positions=[],early=[0,1,2,3,4,5,6,7];
+ const roll=random(),count=roll<.10?0:roll<.80?1:2;
+ for(let i=0;i<count;i++)positions.push(early.splice(Math.floor(random()*early.length),1)[0]);
+ if(random()<.05)positions.push(random()<.5?8:9);
+ const triples=[];
+ for(const position of positions){
+  multipliers[position]=random()<.25?3:2;
+  if(multipliers[position]===3)triples.push(position);
+ }
+ // Resolve multiple triple rolls uniformly so no position is favoured.
+ if(triples.length>1){
+  const keep=triples[Math.floor(random()*triples.length)];
+  for(const position of triples)if(position!==keep)multipliers[position]=2;
+ }
+ return multipliers;
+}
+const seedCache=new WeakMap();
+function seedsFor(entries){
+ if(!seedCache.has(entries)){
+  seedCache.set(entries,entries.filter(e=>e.word.length===8&&
+   e.counts.every(([i,n])=>n<=2&&n<=letters[String.fromCharCode(65+i)][0])&&
+   [...e.word].filter(letter=>vowels.has(letter)).length>=1&&
+   [...e.word].filter(letter=>vowels.has(letter)).length<=5));
+ }
+ return seedCache.get(entries);
+}
+function shuffle(array,random){
+ for(let i=array.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[array[i],array[j]]=[array[j],array[i]]}
+ return array;
+}
+function drawSeededRack(entries,random=Math.random){
+ const seeds=seedsFor(entries);
+ if(!seeds.length)throw new Error('No eligible eight-letter seed words');
+ for(let attempt=0;attempt<500;attempt++){
+  const seed=seeds[Math.floor(random()*seeds.length)].word;
+  const selected=[...seed],pool=[...bag];
+  for(const letter of selected)pool.splice(pool.indexOf(letter),1);
+  for(let i=0;i<2;i++)selected.push(pool.splice(Math.floor(random()*pool.length),1)[0]);
+  const counts=new Map();
+  for(const letter of selected)counts.set(letter,(counts.get(letter)||0)+1);
+  const vowelCount=selected.filter(letter=>vowels.has(letter)).length;
+  if(vowelCount<3||vowelCount>5||[...counts.values()].some(n=>n>2))continue;
+  const extra=selected.slice(8);
+  const tiles=shuffle(selected,random).map((letter,id)=>({id,letter,points:letters[letter][1]}));
+  return {tiles,seed,extra};
+ }
+ throw new Error('Unable to generate a balanced eight-letter seed rack');
+}
+function newRack(entries,random=Math.random){
+ const {tiles,seed,extra}=drawSeededRack(entries,random);
+ const multipliers=drawMultipliers(random);
+ const playable=playableWords(tiles,entries,multipliers);
+ return {tiles,seed,extra,multipliers,playable,best:playable[0]};
+}
+
+const $=id=>document.getElementById(id);
+const game=document.querySelector('.letterloom');
+const rackEl=$('rack'),slotsEl=$('slots'),feedback=$('feedback'),result=$('result'),resultContent=$('resultContent');
+let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,lastAdded=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
+const getTile=id=>tiles.find(t=>t.id===id);
+const currentWord=()=>placed.map(id=>getTile(id).letter).join('');
+function tileButton(tile,inWord,multiplier=1){
+ const btn=document.createElement('button');btn.type='button';btn.className='tile';btn.dataset.tile=tile.id;btn.disabled=locked;btn.setAttribute('aria-label',tile.letter+', '+tile.points*multiplier+' points'+(multiplier>1?', '+(multiplier===2?'double':'triple')+' letter':'')+', '+(inWord?'return to tiles':'add to word'));
+ const letter=document.createElement('span');letter.className='letter';letter.textContent=tile.letter;
+ const value=document.createElement('span');value.className='value';value.textContent=tile.points*multiplier;btn.append(letter,value);return btn;
+}
+function render(focusId=null){
+ slotsEl.replaceChildren();rackEl.replaceChildren();
+ for(let i=0;i<10;i++){
+  const slot=document.createElement('div');slot.className='slot';slot.dataset.slot=i;
+  const multiplier=multipliers[i]??1;
+  if(multiplier>1){slot.classList.add('bonus-slot',multiplier===2?'double-letter':'triple-letter');slot.setAttribute('aria-label','Position '+(i+1)+', '+(multiplier===2?'double':'triple')+' letter score')}
+  if(placed[i]!=null)slot.append(tileButton(getTile(placed[i]),true,multiplier));
+  if(multiplier>1){const label=document.createElement('span');label.className='bonus-label';label.textContent=multiplier===2?'DL':'TL';slot.append(label)}
+  slotsEl.append(slot)
+ }
+ for(const id of order){const spot=document.createElement('div');spot.className='rack-place';spot.dataset.rack=id;if(!placed.includes(id))spot.append(tileButton(getTile(id),false));rackEl.append(spot)}
+ const word=currentWord(),valid=hunt?.has(word);
+ $('wordLength').textContent=placed.length+' of 10 tiles used';$('score').textContent=score(word,multipliers);
+ $('shuffle').disabled=!ready||locked||order.filter(id=>!placed.includes(id)).length<2;$('clear').disabled=!ready||locked||!word;
+ feedback.className='feedback';
+ if(locked){feedback.textContent='Round complete.';feedback.classList.add('good')}
+ else if(!ready)feedback.textContent='Loading word list…';
+ 
+ else if(word.length<2)feedback.textContent='';
+ else if(valid){feedback.textContent=lastAdded?.word===word?word+' found · '+lastAdded.points+' pts.':word+' is already in your list.';feedback.classList.add('good')}
+ else{feedback.textContent=word+' is not in the word list.';feedback.classList.add('error')}
+ if(focusId!==null)document.querySelector('[data-tile="'+focusId+'"]')?.focus({preventScroll:true});
+}
+function move(id,destination,index){
+ if(locked||!ready||!getTile(id))return;
+ const old=placed.indexOf(id);if(old!==-1)placed.splice(old,1);
+ if(destination==='word')placed.splice(Math.max(0,Math.min(index??placed.length,placed.length)),0,id);
+ registerSelection();render();
+}
+function toggle(id,focus=false){if(placed.includes(id))move(id,'rack');else move(id,'word');if(focus&&!locked)document.querySelector('[data-tile="'+id+'"]')?.focus({preventScroll:true})}
+function start(){
+ if(!ready)return;
+ const rack=newRack(entries);tiles=rack.tiles;best=rack.best;multipliers=rack.multipliers;playable=rack.playable;hunt=createHunt(playable);lastAdded=null;order=tiles.map(t=>t.id);placed=[];locked=false;
+ result.hidden=true;resultContent.replaceChildren();$('playScreen').hidden=false;$('rulesBtn').hidden=false;render();renderHunt();
+}
+const fmt=n=>n.toLocaleString('en-GB');
+function renderHunt(){
+ const found=hunt?.foundWords()??[],count=found.length;
+ $('foundRatio').textContent=fmt(count);
+ $('huntBest').textContent=count?found[0].points+' pts':'—';
+ $('foundEmpty').hidden=count>0;
+ const list=$('foundList');list.replaceChildren();
+ for(const entry of found){
+  const li=document.createElement('li');const w=document.createElement('span');w.className='found-word';w.textContent=entry.word;const points=document.createElement('strong');points.textContent=entry.points;li.append(w,points);list.append(li);
+ }
+ $('endRound').disabled=!ready||locked;
+}
+function registerSelection(){
+ if(locked||!ready||!hunt)return;
+ lastAdded=null;
+ const added=hunt.add(currentWord());
+ if(added.status!=='added')return;
+ lastAdded=added.entry;renderHunt();
+ if(hunt.complete)finish();
+}
+function percentage(value,complete){
+ return Math.min(complete?100:99.9,Math.round(value*10)/10).toLocaleString('en-GB',{maximumFractionDigits:1})+'%';
+}
+function makeDistribution(groups,bestPoints){
+ const section=document.createElement('section');section.className='vertical-distribution';section.setAttribute('aria-labelledby','distribution-title');
+ const heading=document.createElement('h3');heading.id='distribution-title';heading.textContent='Score distribution';
+ const legend=document.createElement('div');legend.className='distribution-legend';
+ for(const [cls,label] of [['found','Found'],['unfound','Unfound']]){
+  const item=document.createElement('span');const swatch=document.createElement('i');swatch.className=cls;item.append(swatch,document.createTextNode(label));legend.append(item);
+ }
+ const header=document.createElement('div');header.className='chart-heading';header.append(heading,legend);
+ const detail=document.createElement('div');detail.className='chart-detail';detail.setAttribute('aria-live','polite');
+ const axisLayout=document.createElement('div');axisLayout.className='chart-layout';
+ const axis=document.createElement('div');axis.className='chart-axis';axis.setAttribute('aria-hidden','true');
+ const maxCount=Math.max(1,...groups.map(g=>g.total)),step=Math.ceil(maxCount/4),max=step*4;
+ for(let i=4;i>=0;i--){const tick=document.createElement('span');tick.textContent=fmt(i*step);axis.append(tick)}
+ const scroller=document.createElement('div');scroller.className='chart-scroll';
+ const chart=document.createElement('div');chart.className='column-chart';chart.style.setProperty('--columns',groups.at(-1).points-groups[0].points+1);chart.setAttribute('role','group');chart.setAttribute('aria-label','Found and unfound words by points');
+ const byScore=new Map(groups.map(g=>[g.points,g]));
+ let active=null;
+ const select=(group,btn)=>{
+  if(active){active.classList.remove('active');active.setAttribute('aria-pressed','false')}
+  active=btn;btn.classList.add('active');btn.setAttribute('aria-pressed','true');
+  detail.textContent=group.points+' pts  ·  '+fmt(group.found)+' found  ·  '+fmt(group.unfound)+' unfound';
+ };
+ for(let points=groups[0].points;points<=groups.at(-1).points;points++){
+  const g=byScore.get(points)??{points,total:0,found:0,unfound:0};
+  const column=document.createElement('button');column.type='button';column.className='chart-column';column.setAttribute('aria-label',g.points+' points: '+g.found+' found, '+g.unfound+' unfound');column.setAttribute('aria-pressed','false');column.title=g.points+' pts: '+g.found+' found, '+g.unfound+' unfound';
+  const track=document.createElement('span');track.className='column-track';
+  const stack=document.createElement('span');stack.className='column-stack';stack.style.height=(g.total/max*100)+'%';
+  const missing=document.createElement('span');missing.className='column-unfound';missing.style.flexGrow=String(g.unfound);
+  const found=document.createElement('span');found.className='column-found';found.style.flexGrow=String(g.found);
+  stack.append(missing,found);track.append(stack);
+  const label=document.createElement('span');label.className='column-label';label.textContent=g.points;column.append(track,label);chart.append(column);
+  column.addEventListener('click',()=>select(g,column));column.addEventListener('focus',()=>select(g,column));
+  if(g.points===bestPoints||(!active&&bestPoints===null&&g.total))select(g,column);
+ }
+ scroller.append(chart);axisLayout.append(axis,scroller);
+ const units=document.createElement('div');units.className='chart-units';units.textContent='Points per word';
+ section.append(header,detail,axisLayout,units);return section;
+}
+function finish(){
+ if(locked||!ready||!hunt)return;
+ const found=hunt.foundWords(),highest=found[0],word=highest?.word??'No words found',points=highest?.points??0,stats=distributionFor(playable,points);
+ locked=true;cleanDrag();
+ $('playScreen').hidden=true;$('rulesBtn').hidden=true;
+ $('result-title').textContent=hunt.complete?'Every word found!':'Round complete';
+ const summary=document.createElement('div');summary.className='result-metrics';
+ function metric(label,pct,description){
+  const item=document.createElement('div');item.className='result-metric';
+  const title=document.createElement('h3');title.textContent=label;
+  const value=document.createElement('strong');value.className='rank-value';value.textContent=pct;
+  const text=document.createElement('p');text.textContent=description;item.append(title,value,text);return item;
+ }
+ summary.append(
+  metric('Best score',percentage(stats.percentile,stats.higher===0),fmt(stats.atOrBelow)+' of '+fmt(stats.total)+' words scored at or below yours.'),
+  metric('Words found',percentage(found.length/stats.total*100,hunt.complete),fmt(found.length)+' of '+fmt(stats.total)+' possible words.')
+ );
+ const grid=document.createElement('div');grid.className='result-grid';
+ const makeCard=(label,w,p,highlight)=>{const d=document.createElement('div');d.className='result-card'+(highlight?' best':'');const small=document.createElement('small');small.textContent=label;const strong=document.createElement('strong');strong.className='result-word';strong.textContent=w;const pts=document.createElement('span');pts.className='result-points';pts.textContent=p+' pts';d.append(small,strong,pts);return d};
+ grid.append(makeCard('Your best word',word,points,false),makeCard('Best possible word',best.word,best.points,true));
+ const groups=huntDistribution(playable,found);
+ const bonusSummary=document.createElement('p');bonusSummary.className='results-bonuses';const labels=multipliers.flatMap((m,i)=>m>1?[(m===2?'DL':'TL')+' at position '+(i+1)]:[]);bonusSummary.textContent=labels.length?'Round bonuses: '+labels.join(' · '):'No letter bonuses this round.';
+ resultContent.replaceChildren(summary,grid,bonusSummary,makeDistribution(groups,highest?points:null));result.hidden=false;
+ $('result-title').focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'});
+}
+for(const container of [rackEl,slotsEl]){
+ container.addEventListener('click',e=>{const btn=e.target.closest('[data-tile]');if(btn&&performance.now()>suppressClickUntil&&!locked)toggle(Number(btn.dataset.tile),e.detail===0)});
+ container.addEventListener('pointerdown',e=>{
+  const btn=e.target.closest('[data-tile]');if(!btn||locked||!ready||e.button!==0)return;
+  const rect=btn.getBoundingClientRect();drag={id:Number(btn.dataset.tile),pointer:e.pointerId,x:e.clientX,y:e.clientY,rect,btn,moved:false,ghost:null};btn.setPointerCapture(e.pointerId);
+ });
+}
+function cleanDrag(){
+ if(!drag)return;drag.ghost?.remove();drag.btn.classList.remove('dragging');game.querySelectorAll('.over').forEach(el=>el.classList.remove('over'));drag=null;
+}
+document.addEventListener('pointermove',e=>{
+ if(!drag||drag.pointer!==e.pointerId)return;
+ if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
+ if(!drag.moved){drag.moved=true;drag.btn.classList.add('dragging');drag.ghost=document.createElement('div');drag.ghost.className='ghost';drag.ghost.textContent=getTile(drag.id).letter;Object.assign(drag.ghost.style,{width:drag.rect.width+'px',height:drag.rect.height+'px'});game.append(drag.ghost)}
+ drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
+ game.querySelectorAll('.over').forEach(el=>el.classList.remove('over'));
+ const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.slot,.rack-place');
+ if(target&&game.contains(target))target.classList.add('over');
+});
+document.addEventListener('pointerup',e=>{
+ if(!drag||drag.pointer!==e.pointerId)return;
+ const {id,moved}=drag;const target=document.elementFromPoint(e.clientX,e.clientY);const slot=target?.closest('.slot'),rack=target?.closest('#rack'),wordArea=target?.closest('#slots');cleanDrag();
+ if(!moved)return;suppressClickUntil=performance.now()+400;e.preventDefault();
+ if(slot)move(id,'word',Number(slot.dataset.slot));
+ else if(wordArea)move(id,'word');
+ else if(rack)move(id,'rack');
+});
+document.addEventListener('pointercancel',cleanDrag);
+$('shuffle').addEventListener('click',()=>{
+ const unused=order.filter(id=>!placed.includes(id));for(let i=unused.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[unused[i],unused[j]]=[unused[j],unused[i]]}
+ order=order.map(id=>placed.includes(id)?id:unused.shift());render();
+});
+$('clear').addEventListener('click',()=>{placed=[];lastAdded=null;render()});$('endRound').addEventListener('click',finish);$('reload').addEventListener('click',()=>{start();window.scrollTo({top:0,behavior:'instant'})});
+document.addEventListener('keydown',e=>{
+ if(!ready||locked||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+ if(/^[a-zA-Z]$/.test(e.key)){const id=order.find(i=>!placed.includes(i)&&getTile(i).letter===e.key.toUpperCase());if(id!==undefined){e.preventDefault();move(id,'word')}}
+ else if(e.key==='Backspace'&&placed.length){e.preventDefault();move(placed.at(-1),'rack')}
+});
+for(const [btn,id] of [['rulesBtn','rules'],['creditsBtn','credits']]){
+ const dlg=$(id);$(btn).addEventListener('click',()=>dlg.showModal());dlg.querySelectorAll('.dismiss,.close').forEach(b=>b.addEventListener('click',()=>dlg.close()));dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}})
+}
+render();
+try{
+ const response=await fetch(new URL('enable.txt',document.currentScript.src));
+ if(!response.ok)throw new Error('Word list request failed (HTTP '+response.status+')');
+ entries=compile(await response.text());
+ if(entries.length<100000)throw new Error('Word list incomplete');
+ ready=true;start();$('loadingPanel').hidden=true;
+}catch(error){console.error(error);ready=false;$('loadStatus').textContent='Word list could not load. Refresh the page to retry.';feedback.textContent='Unable to start the game.';feedback.classList.add('error')}
+
+})();

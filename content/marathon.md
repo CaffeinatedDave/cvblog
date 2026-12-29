@@ -4,7 +4,7 @@ type: "marathon"
 kicker: "April 2027 preparation"
 summary: "A public training log for my first (and probably only!) marathon build: the events I have committed to, the plan I am following, recent Strava activities, and the training-load signals I am using to stay honest."
 fundraisingUrl: "https://2027tcslondonmarathon.enthuse.com/pf/dave-chaston"
-fundraisingTotal: "£1273"
+fundraisingTotal: "£1303"
 fundraisingTarget: "£2750"
 stravaProfileUrl: "https://www.strava.com/athletes/caffeinateddave"
 stats:

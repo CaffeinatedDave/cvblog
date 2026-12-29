@@ -1,0 +1,596 @@
+.letterloom {
+  --loom-score: var(--accent);
+  --loom-primary: var(--accent);
+  --loom-primary-ink: var(--panel);
+  --loom-tile: color-mix(in srgb, var(--sky) 36%, white);
+  --loom-tile-ink: #0e4749;
+  --loom-tile-edge: color-mix(in srgb, var(--sky) 65%, var(--loom-tile-ink));
+  --loom-slot-line: color-mix(in srgb, var(--muted) 60%, var(--panel));
+  --loom-danger: #9e3825;
+  font-size: 1rem;
+}
+
+html[data-theme="dark"] .letterloom {
+  --loom-score: var(--sky);
+  --loom-primary: var(--sky);
+  --loom-primary-ink: var(--loom-tile-ink);
+  --loom-danger: #ffc1a8;
+  color-scheme: dark;
+}
+
+.letterloom [hidden] {
+  display: none !important;
+}
+
+.letterloom button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.letterloom button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.letterloom :is(button, a):focus-visible {
+  outline: 2px solid var(--loom-score);
+  outline-offset: 3px;
+}
+
+.letterloom .game-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 28%);
+  gap: 16px;
+  align-items: start;
+}
+
+.letterloom :is(.game, .hunt-panel) {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card-bg);
+  box-shadow: 0 12px 28px var(--shadow);
+}
+
+.letterloom .game {
+  border-top: 4px solid var(--accent-dark);
+}
+
+.letterloom :is(.game-head, .hunt-top, .hunt-best, .found-head, .found-list li) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.letterloom .eyebrow {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.letterloom :is(.minor, .feedback, .score-unit, .hunt-best, .found-head, .found-empty) {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.letterloom .score {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.letterloom :is(.score strong, .hunt-ratio, .hunt-best strong, .found-list strong, .result-points, .rank-value) {
+  color: var(--loom-score);
+  font-variant-numeric: tabular-nums;
+}
+
+.letterloom .score strong {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+
+.letterloom :is(.slots, .rack) {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.letterloom :is(.slot, .rack-place) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(44px, 7vw, 58px);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.letterloom .slot {
+  border: 1px dashed var(--loom-slot-line);
+}
+
+.letterloom .slot:empty::after {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--loom-slot-line);
+  content: "";
+}
+
+.letterloom :is(.tile, .ghost) {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: var(--loom-tile);
+  color: var(--loom-tile-ink);
+}
+
+.letterloom .tile {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  box-shadow: 0 3px 0 var(--loom-tile-edge);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transition: transform 120ms ease;
+}
+
+.letterloom .slot .tile,
+.letterloom .ghost {
+  background: var(--sky);
+}
+
+.letterloom .tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.letterloom .tile:active {
+  cursor: grabbing;
+}
+
+.letterloom .tile .letter {
+  font-size: clamp(1rem, 3.1vw, 1.75rem);
+  font-weight: 850;
+  line-height: 1;
+}
+
+.letterloom .tile .value {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.letterloom .dragging {
+  opacity: 0.25;
+}
+
+.letterloom .ghost {
+  position: fixed;
+  z-index: 19;
+  box-shadow: 0 8px 18px var(--shadow);
+  font-size: 1.65rem;
+  font-weight: 850;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.letterloom .over {
+  outline: 2px solid var(--loom-score);
+  outline-offset: 2px;
+}
+
+.letterloom .double-letter {
+  --loom-bonus: var(--sky);
+}
+
+.letterloom .triple-letter {
+  --loom-bonus: var(--gold);
+}
+
+.letterloom .bonus-slot {
+  border: 2px solid var(--loom-bonus);
+  background: color-mix(in srgb, var(--loom-bonus) 25%, var(--panel));
+}
+
+.letterloom .bonus-slot .tile {
+  inset: 1px;
+}
+
+.letterloom .bonus-label {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: 50%;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--loom-bonus);
+  color: var(--loom-tile-ink);
+  font-size: 0.58rem;
+  font-weight: 850;
+  line-height: 1.1;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.letterloom .bonus-slot .letter {
+  transform: translateY(3px);
+}
+
+.letterloom .feedback {
+  min-height: 24px;
+  margin: 8px 0;
+}
+
+.letterloom .feedback.good {
+  color: var(--loom-score);
+}
+
+.letterloom .feedback.error {
+  color: var(--loom-danger);
+}
+
+.letterloom .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.letterloom :is(.secondary, .primary, .quiet, .footer-link) {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.letterloom .primary {
+  border-color: var(--loom-primary);
+  background: var(--loom-primary);
+  color: var(--loom-primary-ink);
+}
+
+.letterloom :is(.quiet, .footer-link) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.letterloom :is(.secondary, .primary, .quiet, .footer-link):hover:not(:disabled) {
+  border-color: var(--accent-dark);
+}
+
+.letterloom .hunt-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.letterloom .hunt-top h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.letterloom .hunt-ratio {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.letterloom .hunt-best {
+  padding: 9px 0;
+  border-block: 1px solid var(--line);
+}
+
+.letterloom .found-head {
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.letterloom .found-scroll {
+  min-height: 52px;
+  max-height: 235px;
+  overflow: auto;
+}
+
+.letterloom .found-empty {
+  margin: 4px 0;
+}
+
+.letterloom .found-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.letterloom .found-list li {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 0.9rem;
+}
+
+.letterloom .found-word {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.letterloom .below {
+  padding: 12px 0;
+}
+
+.letterloom .game-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+
+.letterloom dialog {
+  width: min(520px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.letterloom dialog::backdrop {
+  background: rgb(0 28 29 / 56%);
+}
+
+.letterloom :is(.dialog-top, .result-heading, .chart-heading) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.letterloom :is(.dialog-top, .result-heading, .chart-heading) h2 {
+  margin: 0;
+  font-size: clamp(1.2rem, 3.3vw, 1.6rem);
+  line-height: 1.2;
+}
+
+.letterloom .close {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 1.6rem;
+}
+
+.letterloom dialog ol {
+  padding-left: 24px;
+}
+
+.letterloom dialog li {
+  margin: 8px 0;
+}
+
+.letterloom .dismiss {
+  width: 100%;
+}
+
+.letterloom .result-heading {
+  margin-bottom: 16px;
+}
+
+.letterloom .result-heading .primary {
+  flex: none;
+}
+
+.letterloom :is(.result-metrics, .result-grid) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.letterloom :is(.result-metric, .result-card) {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.letterloom .result-card.best {
+  border-color: var(--accent-dark);
+}
+
+.letterloom .result-metric h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.letterloom :is(.result-metric p, .results-bonuses, .chart-detail, .chart-units) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.letterloom .rank-value {
+  font-size: clamp(1.75rem, 7vw, 3.75rem);
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+
+.letterloom .result-word {
+  overflow-wrap: anywhere;
+}
+
+.letterloom .vertical-distribution {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.letterloom .chart-heading {
+  flex-wrap: wrap;
+}
+
+.letterloom .chart-heading h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.letterloom .distribution-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.letterloom .distribution-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.letterloom .distribution-legend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+.letterloom :is(.distribution-legend .found, .column-found) {
+  background: var(--loom-score);
+}
+
+.letterloom :is(.distribution-legend .unfound, .column-unfound) {
+  background: var(--loom-slot-line);
+}
+
+.letterloom .chart-detail {
+  min-height: 30px;
+  margin-top: 8px;
+}
+
+.letterloom .chart-layout {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.letterloom .chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 240px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  transform: translateY(-4px);
+}
+
+.letterloom .chart-scroll {
+  overflow-x: auto;
+  padding-bottom: 5px;
+}
+
+.letterloom .column-chart {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(25px, 1fr));
+}
+
+.letterloom .chart-column {
+  display: grid;
+  grid-template-rows: 240px 25px;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.letterloom .chart-column:is(:hover, .active) {
+  background: var(--bg);
+  color: var(--loom-score);
+}
+
+.letterloom .chart-column:focus-visible {
+  outline-offset: -2px;
+}
+
+.letterloom .column-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(to top, transparent 0 59px, var(--line) 59px 60px);
+}
+
+.letterloom .column-stack {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 34px);
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+}
+
+.letterloom :is(.column-found, .column-unfound) {
+  flex-basis: 0;
+}
+
+.letterloom .chart-units {
+  margin-top: 6px;
+  text-align: center;
+}
+
+@media (max-width: 780px) {
+  .letterloom .game-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 540px) {
+  .letterloom :is(.game, .hunt-panel) {
+    padding: 12px;
+  }
+
+  .letterloom :is(.slots, .rack) {
+    gap: 3px;
+  }
+
+  .letterloom :is(.slot, .rack-place, .tile) {
+    border-radius: 4px;
+  }
+
+  .letterloom .tile .value {
+    right: 2px;
+    bottom: 2px;
+    font-size: 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .letterloom .tile {
+    transition: none;
+  }
+}
