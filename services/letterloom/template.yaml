@@ -48,6 +48,7 @@ Resources:
       CodeUri: .build/
       Runtime: python3.13
       Handler: app.handler
+      MemorySize: 512
       Timeout: 5
       Policies:
         - Version: '2012-10-17'

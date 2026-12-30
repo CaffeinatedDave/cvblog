@@ -48,6 +48,13 @@ class DailyChallengeTests(unittest.TestCase):
         self.assertLessEqual(multipliers.count("3"), 1)
         self.assertTrue(any(Counter(word) <= Counter(letters) for word in app.eligible_words()))
 
+    def test_daily_rack_uses_the_packaged_seed_catalog_without_loading_the_dictionary(self):
+        app.eligible_words.cache_clear()
+        app.daily_token.cache_clear()
+        with patch.object(app, "dictionary_words", side_effect=AssertionError("GET must only load the catalog")):
+            challenge = app.current_challenge(utc("2026-12-30T12:00:00"), SEED)
+        self.assertRegex(challenge["rack"], r"^[A-Za-z0-9_-]{27}$")
+
     def test_handler_ignores_requested_date_and_returns_public_fields_only(self):
         event = {
             "requestContext": {"http": {"method": "GET"}},

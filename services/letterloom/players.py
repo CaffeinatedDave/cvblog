@@ -1,9 +1,15 @@
 """Register a generated public name against a private player credential."""
 
+import logging
 import os
 import secrets
 from functools import cache
 from hashlib import sha256
+from time import perf_counter
+
+from database import dynamodb_client
+
+logger = logging.getLogger(__name__)
 
 ADJECTIVES = (
     "Amber", "Breezy", "Bright", "Brisk", "Calm", "Cheery", "Clever", "Cosy",
@@ -48,11 +54,15 @@ class DynamoPlayerStore:
         self.table_name = table_name
 
     def find_name(self, player_key):
+        started = perf_counter()
         response = self.client.get_item(
             TableName=self.table_name,
             Key={"pk": {"S": player_key}},
             ConsistentRead=True,
         )
+        elapsed = perf_counter() - started
+        if elapsed >= 0.25:
+            logger.warning("DynamoDB player lookup: %.0f ms", elapsed * 1000)
         item = response.get("Item")
         return item["displayName"]["S"] if item else None
 
@@ -81,6 +91,4 @@ class DynamoPlayerStore:
 
 @cache
 def player_store():
-    import boto3
-
-    return DynamoPlayerStore(boto3.client("dynamodb"), os.environ["PLAYERS_TABLE"])
+    return DynamoPlayerStore(dynamodb_client(), os.environ["PLAYERS_TABLE"])

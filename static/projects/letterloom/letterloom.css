@@ -627,11 +627,11 @@ html[data-theme="dark"] .letterloom {
   margin: 4px 0 12px;
 }
 
-.letterloom :is(#playerStatus, #scoreStatus):empty {
+.letterloom #scoreStatus:empty {
   margin: 0;
 }
 
-.letterloom :is(#registerPlayer, #retryScore) {
+.letterloom #retryScore {
   margin-bottom: 8px;
 }
 

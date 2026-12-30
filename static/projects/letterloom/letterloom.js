@@ -159,7 +159,10 @@ const searchParams=new URLSearchParams(window.location.search);
 const dailyMode=searchParams.get('mode')!=='practice'&&!searchParams.has('rack')&&!searchParams.has('letters');
 const dailyURL=$('letterloom-config').dataset.dailyUrl;
 const playerStorageKey='letterloom.player.v1';
-let dailyDeadline=0,dailyTimer,dailySubmission;
+const submissionTimeout=8000;
+const submissionRetries=2;
+const retryableStatus=new Set([408,429,502,503,504]);
+let dailyDeadline=0,dailyTimer,dailySubmission,playerRegistration;
 let progress;
 let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,lastAdded=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
 const getTile=id=>tiles.find(t=>t.id===id);
@@ -448,9 +451,6 @@ function readPlayer(){
  }
  return {};
 }
-function renderPlayer(displayName){
- $('registerPlayer').hidden=!!displayName||!dailyURL;
-}
 function renderLeaderboard(saved){
  const rows=[...saved.top];
  if(!rows.some(row=>row.isCurrentPlayer))rows.push({...saved,isCurrentPlayer:true});
@@ -475,23 +475,52 @@ function renderLeaderboard(saved){
  $('leaderboardTotal').textContent=fmt(total)+(total===1?' player today':' players today')+' · Ranked by best score, then words found';
  $('leaderboard').hidden=false;
 }
+async function fetchSubmission(path,options,onRetry,stillActive=()=>true){
+ const url=new URL(path,dailyURL);
+ for(let attempt=0;attempt<=submissionRetries;attempt++){
+  if(!stillActive())return null;
+  let response;
+  try{
+   response=await fetch(url,{...options,signal:AbortSignal.timeout(submissionTimeout)});
+  }catch(error){
+   if(attempt===submissionRetries)throw error;
+  }
+  if(response&&(!retryableStatus.has(response.status)||attempt===submissionRetries))return response;
+  if(!stillActive())return null;
+  onRetry(attempt+1);
+  await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)+Math.random()*150));
+ }
+}
 async function uploadDailyScore(){
  const submission=dailySubmission;
  if(!submission||refreshExpiredDaily())return;
  const status=$('scoreStatus'),retry=$('retryScore');
- const player=readPlayer();
+ let player=readPlayer();
+ const retryStatus=(operation,attempt)=>{
+  if(dailySubmission===submission)status.textContent=operation+' Retrying ('+attempt+' of '+submissionRetries+')…';
+ };
  retry.hidden=true;
  if(!player.displayName){
-  status.textContent='Get a player name to save this score.';
-  return;
+  status.textContent='Creating your player name…';
+  try{
+   playerRegistration??=registerPlayer(player.token,attempt=>retryStatus('Creating your player name.',attempt))
+    .finally(()=>{playerRegistration=null;});
+   player=await playerRegistration;
+  }catch(error){
+   if(dailySubmission!==submission)return;
+   status.textContent=error.message;
+   retry.hidden=false;
+   return;
+  }
  }
+ if(dailySubmission!==submission||refreshExpiredDaily())return;
  status.textContent='Saving your score…';
  try{
-  const response=await fetch(new URL('scores',dailyURL),{
+  const response=await fetchSubmission('scores',{
    method:'POST',headers:{Authorization:'Bearer '+player.token,'Content-Type':'application/json'},
-   body:JSON.stringify(submission),signal:AbortSignal.timeout(8000)
-  });
-  if(dailySubmission!==submission)return;
+   body:JSON.stringify(submission)
+  },attempt=>retryStatus('Saving your score.',attempt),()=>dailySubmission===submission&&!refreshExpiredDaily());
+  if(!response||dailySubmission!==submission)return;
   if(response.status===409){
    status.textContent='This rack is no longer accepting scores.';
    return;
@@ -507,32 +536,32 @@ async function uploadDailyScore(){
   retry.hidden=false;
  }
 }
-async function registerPlayer(){
- const button=$('registerPlayer'),status=$('playerStatus');
- const player=readPlayer();
- if(player.displayName){renderPlayer(player.displayName);uploadDailyScore();return;}
- button.disabled=true;
- status.textContent='Getting your player name…';
+function savePlayer(player){
  try{
-  const token=player.token??Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
-  // Save the credential before the request so a retry can recover the same name.
-  window.localStorage.setItem(playerStorageKey,JSON.stringify({token}));
-  const url=new URL('players',dailyURL);
-  const response=await fetch(url,{
-   method:'POST',headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)
-  });
-  if(!response.ok)throw new Error('Player registration failed (HTTP '+response.status+')');
-  const {displayName}=await response.json();
-  if(!isPlayerName(displayName))throw new Error('Invalid player name');
-  window.localStorage.setItem(playerStorageKey,JSON.stringify({token,displayName}));
-  renderPlayer(displayName);
-  status.textContent='Player name saved in this browser.';
-  uploadDailyScore();
+  window.localStorage.setItem(playerStorageKey,JSON.stringify(player));
  }catch{
-  status.textContent='Couldn’t save a player name. Check that browser storage is enabled and try again.';
- }finally{
-  button.disabled=false;
+  throw new Error('Couldn’t save your player name in browser storage.');
  }
+}
+async function registerPlayer(savedToken,onRetry){
+ const token=savedToken??Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+ // Save the credential before the request so a retry can recover the same name.
+ savePlayer({token});
+ let response;
+ try{
+  response=await fetchSubmission('players',{
+   method:'POST',headers:{Authorization:'Bearer '+token},cache:'no-store'
+  },onRetry);
+ }catch{
+  throw new Error('Couldn’t reach the player name service.');
+ }
+ if(!response.ok)throw new Error('Couldn’t create a player name (HTTP '+response.status+').');
+ const payload=await response.json().catch(()=>null);
+ const displayName=payload?.displayName;
+ if(!isPlayerName(displayName))throw new Error('The player name service returned an invalid name.');
+ const player={token,displayName};
+ savePlayer(player);
+ return player;
 }
 
 async function loadDaily(){
@@ -583,8 +612,6 @@ if(dailyMode){
  $('endRound').textContent='Submit';
  $('reload').textContent='Back to puzzle';
  $('scoreboard').hidden=false;
- renderPlayer(readPlayer().displayName);
- $('registerPlayer').addEventListener('click',registerPlayer);
  $('retryScore').addEventListener('click',uploadDailyScore);
  $('roundRules').textContent='Submit to see your best-score percentile, how many words you found and the score distribution. You can go back to find more words and submit again. A new puzzle starts at midnight UK time.';
  $('retryDaily').addEventListener('click',loadDaily);

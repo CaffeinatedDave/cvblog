@@ -7,6 +7,7 @@ The Hugo page defaults to Daily. Practice and existing shared links work without
 Run the service from the repository root in one terminal.
 
 ```sh
+make -C services/letterloom package
 DAILY_SEED=letterloom-local-preview-seed-only python3 services/letterloom/preview.py
 ```
 
@@ -36,7 +37,7 @@ The template gives the Lambda function a public URL and creates on-demand Dynamo
 
 ## Daily contract
 
-A GET returns the London date, the rack token, the next reset and the server time. The service uses the London date at request time, including BST. It selects the original letters and bonus positions together. The deployment package includes a copy of the existing ENABLE list. Update the selection seed, algorithm or dictionary at a daily boundary if the current rack must remain stable across a deployment.
+A GET returns the London date, the rack token, the next reset and the server time. The service uses the London date at request time, including BST. It selects the original letters and bonus positions together. Packaging produces an ordered rack seed catalogue from ENABLE. The rack endpoint reads that small file directly, and score validation reads the bundled dictionary. Update the selection seed, algorithm or dictionary at a daily boundary if the current rack must remain stable across a deployment.
 
 | Field | Value |
 | --- | --- |
@@ -49,13 +50,15 @@ Daily results omit the solution word and show the local score percentile, the pr
 
 ## Player identities
 
-On **Get a player name**, the browser generates and saves a private credential and sends it as a bearer token to `POST /players`. Lambda picks a name such as `Bright Otter 4281` from curated lists. DynamoDB conditionally reserves the display name and records the player under a hash of the token in one transaction. Retrying registration with the same token returns the same name. The browser saves the display name locally for use on future days.
+On the first daily **Submit**, the browser generates and saves a private credential, registers it with `POST /players`, and sends the score. Lambda picks a name such as `Bright Otter 4281` from curated lists. DynamoDB conditionally reserves the display name and records the player under a hash of the token in one transaction. Retrying registration with the same token returns the same name. The browser saves it locally and uses the same credential for future submissions.
 
 Score writes look up the token hash and use the display name from the record. A display name is public and has no authority to update a score. An unauthenticated browser can register a fresh identity. Clearing local data or switching devices starts a new identity.
 
 ## Score submission
 
 `POST /scores` accepts the player bearer token and JSON with `date`, `rack` and `words` (an array of uppercase words). It accepts scores for the current UK date and rack. Lambda validates every distinct word against the packaged ENABLE list and tile counts, then scores it using the slot bonuses. It caches the scored answer set by rack in each warm Lambda instance. The response includes the player's saved count and best score, the total possible words, their rank, the count of players ahead, the top five and the number of players that day. Top entries expose the display name, best score and word count, plus an indicator for the submitting player.
+
+Each Lambda invocation has a five-second limit. The browser shows up to two automatic retries for transient registration or score submission failures. It reuses the same credential and submission data. A rejected score or an expired rack ends the retry sequence.
 
 DynamoDB stores one score per player and UK date, plus one leaderboard item for each date. The leaderboard item stores the top five and sparse counts grouped by best score, then by exact word count. It stores only combinations that players occupy. An improved submission merges validated words with the player's saved words, moves their histogram entry, and updates the top five in the same DynamoDB transaction as the player record. Unchanged submissions return the standings without writing. The first submission on a date or after a ranking format upgrade rebuilds the leaderboard if needed from the existing scores for that rack.
 

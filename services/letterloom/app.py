@@ -22,21 +22,27 @@ BAG = Counter(dict(zip(
     (9, 3, 4, 4, 12, 3, 3, 4, 8, 1, 2, 5, 3, 7, 8, 3, 1, 7, 6, 7, 4, 2, 2, 1, 2, 1),
 )))
 WORD_LIST = Path(__file__).with_name("enable.txt")
+SEED_LIST = Path(__file__).with_name("rack-seeds.txt")
 
 
 @cache
 def dictionary_words():
-    return tuple(word for word in WORD_LIST.read_text(encoding="ascii").splitlines() if re.fullmatch(r"[A-Z]{2,10}", word))
+    return tuple(
+        word for word in WORD_LIST.read_text(encoding="ascii").splitlines()
+        if 2 <= len(word) <= 10 and word.isascii() and word.isalpha() and word.isupper()
+    )
 
 
 @cache
 def eligible_words():
-    words = []
-    for word in dictionary_words():
-        if len(word) == 8 and 1 <= sum(c in VOWELS for c in word) <= 5:
+    return tuple(SEED_LIST.read_text(encoding="ascii").splitlines())
+
+
+def seed_candidates(words):
+    for word in words:
+        if re.fullmatch(r"[A-Z]{8}", word) and 1 <= sum(c in VOWELS for c in word) <= 5:
             if all(count <= min(2, BAG[letter]) for letter, count in Counter(word).items()):
-                words.append(word)
-    return words
+                yield word
 
 
 def draw_letters(rng):

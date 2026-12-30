@@ -72,7 +72,11 @@ class DailyPreview(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    app.WORD_LIST = Path(__file__).resolve().parents[2] / "static/projects/letterloom/enable.txt"
+    package = Path(__file__).resolve().with_name(".build")
+    app.WORD_LIST = package / "enable.txt"
+    app.SEED_LIST = package / "rack-seeds.txt"
+    if not app.WORD_LIST.is_file() or not app.SEED_LIST.is_file():
+        raise SystemExit("Run make -C services/letterloom package before starting the preview")
     players = MemoryPlayerStore()
     scores = MemoryScoreStore()
     app.players.player_store = lambda: players

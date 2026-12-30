@@ -2,10 +2,13 @@
 
 import base64
 import os
+import re
 from collections import Counter
 from functools import cache
 from random import uniform
 from time import sleep
+
+from database import dynamodb_client
 
 POINTS = dict(zip(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -16,12 +19,12 @@ POINTS = dict(zip(
 def score_words(rack, dictionary):
     decoded = base64.urlsafe_b64decode(rack + "=").decode("ascii")
     available = Counter(decoded[:10])
-    letters = set(available)
+    allowed = re.compile(f"[{''.join(available)}]+")
     multipliers = tuple(map(int, decoded[10:]))
     return {
         word: sum(POINTS[letter] * multiplier for letter, multiplier in zip(word, multipliers))
         for word in dictionary
-        if set(word) <= letters and Counter(word) <= available
+        if allowed.fullmatch(word) and Counter(word) <= available
     }
 
 
@@ -233,9 +236,8 @@ class DynamoScoreStore:
 
 @cache
 def score_store():
-    import boto3
     from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 
     return DynamoScoreStore(
-        boto3.client("dynamodb"), os.environ["SCORES_TABLE"], TypeSerializer(), TypeDeserializer(),
+        dynamodb_client(), os.environ["SCORES_TABLE"], TypeSerializer(), TypeDeserializer(),
     )

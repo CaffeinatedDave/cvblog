@@ -49,8 +49,6 @@ scripts:
    <div id="resultContent"></div>
    <section class="scoreboard" id="scoreboard" aria-labelledby="scoreboardTitle" hidden>
      <h3 id="scoreboardTitle">Daily leaderboard</h3>
-     <button id="registerPlayer" class="secondary" type="button" hidden>Get a player name</button>
-     <p id="playerStatus" class="minor" role="status"></p>
      <p id="scoreStatus" class="minor" role="status"></p>
      <button id="retryScore" class="secondary" type="button" hidden>Retry saving score</button>
      <div class="scoreboard-table" id="leaderboard" hidden>
