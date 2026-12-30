@@ -18,6 +18,7 @@ class MemoryStore:
         self.state = None
         self.writes = 0
         self.bootstrap_reads = 0
+        self.attempts = {}
 
     def read(self, day, player):
         return self.players.get(player), self.state
@@ -26,12 +27,22 @@ class MemoryStore:
         self.bootstrap_reads += 1
         return list(self.players.values())
 
-    def write(self, score, previous, state, old_state):
+    def has_attempt(self, attempt):
+        return (attempt["player"], attempt["attemptKey"]) in self.attempts
+
+    def record_attempt(self, attempt):
+        self.attempts.setdefault((attempt["player"], attempt["attemptKey"]), attempt)
+
+    def write(self, score, previous, state, old_state, attempt):
         if self.read(score["date"], score["player"]) != (previous, old_state):
+            raise scores.ScoreConflict()
+        if attempt and self.has_attempt(attempt):
             raise scores.ScoreConflict()
         self.players[score["player"]] = score
         self.state = state
         self.writes += 1
+        if attempt:
+            self.record_attempt(attempt)
 
 
 class ScoreTests(unittest.TestCase):
@@ -83,11 +94,11 @@ class ScoreTests(unittest.TestCase):
 
     def test_concurrent_submissions_keep_all_valid_words(self):
         write = self.store.write
-        def write_once_conflicting(score, previous, state, old_state):
+        def write_once_conflicting(score, previous, state, old_state, attempt):
             if self.store.state is None:
                 with patch.object(self.store, "write", write):
                     scores.save_score(self.store, DAY, score["player"], score["displayName"], RACK, {"CAT"}, {"CAT": 8})
-            write(score, previous, state, old_state)
+            write(score, previous, state, old_state, attempt)
 
         with patch.object(self.store, "write", write_once_conflicting):
             status, payload = self.submit(["DOG"])
@@ -105,6 +116,66 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(payload["bestScore"], 13)
         self.assertEqual(self.store.state["histogram"], {"13": {"2": 1}})
         self.assertEqual(self.store.writes, 1)
+
+    def test_attempts_record_timestamp_and_count_even_when_score_is_unchanged(self):
+        first = "00000000-0000-4000-8000-000000000001"
+        second = "00000000-0000-4000-8000-000000000002"
+        self.assertEqual(self.submit(["CAT", "CAT"], attemptId=first)[0], 200)
+        self.assertEqual(self.submit(["CAT"], attemptId=first)[0], 200)
+        self.assertEqual(self.submit([], attemptId=second, playTimeMs=8000)[0], 200)
+        first_row, second_row = self.store.attempts.values()
+        self.assertEqual(first_row["attemptKey"], DAY + "#" + first)
+        self.assertEqual(first_row["date"], DAY)
+        self.assertEqual(first_row["receivedAt"], "2026-12-30T00:00:00.000+00:00")
+        self.assertEqual((first_row["eventType"], first_row["wordsFound"]), ("submit", 1))
+        self.assertEqual(second_row["wordsFound"], 0)
+        self.assertNotIn("playTimeMs", second_row)
+        self.assertEqual(self.store.writes, 1)
+
+    def test_reused_attempt_id_cannot_update_score_with_different_words(self):
+        attempt = "00000000-0000-4000-8000-000000000001"
+        self.assertEqual(self.submit(["CAT"], attemptId=attempt)[0], 200)
+        status, payload = self.submit(["CAT", "DOG"], attemptId=attempt)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["wordsFound"], 1)
+        self.assertEqual(len(self.store.attempts), 1)
+        self.assertEqual(self.store.writes, 1)
+
+    def test_malformed_id_and_invalid_words_do_not_create_attempts(self):
+        attempt = "00000000-0000-4000-8000-000000000001"
+        self.assertEqual(self.submit(["CAT"], attemptId="invalid")[0], 400)
+        self.assertEqual(self.submit(["ZZ"], attemptId=attempt)[0], 422)
+        self.assertFalse(self.store.attempts)
+
+    def test_first_load_joins_at_zero_and_refreshes_preserve_the_score(self):
+        first = "00000000-0000-4000-8000-000000000001"
+        second = "00000000-0000-4000-8000-000000000002"
+        event = {"headers": {"authorization": "Bearer " + "a" * 64}}
+
+        with patch("app.rack_scores") as answer_set:
+            for load_id, minute in ((first, 1), (first, 2), (second, 3)):
+                event["body"] = json.dumps({"loadId": load_id})
+                response = app.load_puzzle(event, datetime(2026, 12, 30, 0, minute, tzinfo=timezone.utc))
+                self.assertEqual(response["statusCode"], 200)
+                self.assertEqual(json.loads(response["body"]), {**DAILY, "displayName": "Bright Otter 4281"})
+            answer_set.assert_not_called()
+
+        initial, refresh = self.store.attempts.values()
+        self.assertEqual(initial["eventType"], "load")
+        self.assertEqual(initial["attemptKey"], DAY + "#load#" + first)
+        self.assertEqual(initial["receivedAt"], "2026-12-30T00:01:00.000+00:00")
+        self.assertEqual(refresh["receivedAt"], "2026-12-30T00:03:00.000+00:00")
+        self.assertEqual(self.store.writes, 1)
+        self.assertEqual(self.store.state["histogram"], {"0": {"0": 1}})
+        self.assertEqual(self.store.state["top"][0]["bestScore"], 0)
+        self.assertNotIn("possibleWords", self.store.state)
+        self.assertEqual(self.submit(["CAT"], attemptId=first)[0], 200)
+        submitted = self.store.attempts[(initial["player"], DAY + "#" + first)]
+        self.assertEqual((submitted["eventType"], submitted["wordsFound"]), ("submit", 1))
+        event["body"] = json.dumps({"loadId": "00000000-0000-4000-8000-000000000003"})
+        self.assertEqual(app.load_puzzle(event, datetime(2026, 12, 30, 0, 5, tzinfo=timezone.utc))["statusCode"], 200)
+        self.assertEqual(self.store.state["histogram"], {"8": {"1": 1}})
+        self.assertEqual(self.store.writes, 2)
 
     def test_answer_set_is_reused_within_a_lambda_environment(self):
         app.rack_scores.cache_clear()

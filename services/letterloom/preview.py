@@ -28,6 +28,7 @@ class MemoryScoreStore:
     def __init__(self):
         self.scores = {}
         self.leaderboards = {}
+        self.attempts = {}
 
     def read(self, day, player_key):
         return self.scores.get((day, player_key)), self.leaderboards.get(day)
@@ -35,11 +36,21 @@ class MemoryScoreStore:
     def day_scores(self, day):
         return (score for (score_day, _), score in self.scores.items() if score_day == day)
 
-    def write(self, score, previous, state, old_state):
+    def has_attempt(self, attempt):
+        return (attempt["player"], attempt["attemptKey"]) in self.attempts
+
+    def record_attempt(self, attempt):
+        self.attempts.setdefault((attempt["player"], attempt["attemptKey"]), attempt)
+
+    def write(self, score, previous, state, old_state, attempt):
         if (previous, old_state) != self.read(score["date"], score["player"]):
+            raise ScoreConflict()
+        if attempt and self.has_attempt(attempt):
             raise ScoreConflict()
         self.scores[score["date"], score["player"]] = score
         self.leaderboards[score["date"]] = state
+        if attempt:
+            self.record_attempt(attempt)
 
 
 class DailyPreview(BaseHTTPRequestHandler):

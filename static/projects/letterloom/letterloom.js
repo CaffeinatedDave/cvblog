@@ -162,7 +162,7 @@ const playerStorageKey='letterloom.player.v1';
 const submissionTimeout=8000;
 const submissionRetries=2;
 const retryableStatus=new Set([408,429,502,503,504]);
-let dailyDeadline=0,dailyTimer,dailySubmission,playerRegistration;
+let dailyDeadline=0,dailyTimer,dailySubmission,dailyLoadId,playerRegistration;
 let progress;
 let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,lastAdded=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
 const getTile=id=>tiles.find(t=>t.id===id);
@@ -347,7 +347,9 @@ function finish(){
  $('result-title').textContent=dailyMode?'Daily results':hunt.complete?'Every word found!':'Round complete';
  if(dailyMode){
   const found=hunt.foundWords();
-  dailySubmission={date:progress.date,rack:progress.rack,words:found.map(entry=>entry.word)};
+  dailySubmission={
+   date:progress.date,rack:progress.rack,words:found.map(entry=>entry.word),attemptId:crypto.randomUUID()
+  };
   $('leaderboard').hidden=true;
  }else{
   resultContent.before($('rackShare'));
@@ -503,7 +505,7 @@ async function uploadDailyScore(){
  if(!player.displayName){
   status.textContent='Creating your player name…';
   try{
-   playerRegistration??=registerPlayer(player.token,attempt=>retryStatus('Creating your player name.',attempt))
+   playerRegistration??=registerPlayer(attempt=>retryStatus('Creating your player name.',attempt))
     .finally(()=>{playerRegistration=null;});
    player=await playerRegistration;
   }catch(error){
@@ -543,10 +545,15 @@ function savePlayer(player){
   throw new Error('Couldn’t save your player name in browser storage.');
  }
 }
-async function registerPlayer(savedToken,onRetry){
- const token=savedToken??Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
- // Save the credential before the request so a retry can recover the same name.
+function playerToken(){
+ const existing=readPlayer().token;
+ if(existing)return existing;
+ const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
  savePlayer({token});
+ return token;
+}
+async function registerPlayer(onRetry){
+ const token=playerToken();
  let response;
  try{
   response=await fetchSubmission('players',{
@@ -562,6 +569,21 @@ async function registerPlayer(savedToken,onRetry){
  const player={token,displayName};
  savePlayer(player);
  return player;
+}
+
+async function fetchDailyChallenge(){
+ try{
+  const token=playerToken();
+  dailyLoadId??=crypto.randomUUID();
+  const response=await fetchSubmission('loads',{
+   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify({loadId:dailyLoadId}),cache:'no-store'
+  },attempt=>{$('loadStatus').textContent='Joining today’s leaderboard. Retrying ('+attempt+' of '+submissionRetries+')…';});
+  if(response?.ok)return {response,token};
+ }catch{
+  // The daily puzzle is still available when storage or load logging is unavailable.
+ }
+ return {response:await fetch(dailyURL,{cache:'no-store',signal:AbortSignal.timeout(8000)})};
 }
 
 async function loadDaily(){
@@ -581,7 +603,7 @@ async function loadDaily(){
   return;
  }
  try{
-  const response=await fetch(dailyURL,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const {response,token}=await fetchDailyChallenge();
   if(!response.ok)throw new Error('Daily rack request failed (HTTP '+response.status+')');
   const challenge=await response.json();
   const rack=decodeRack(challenge.rack);
@@ -590,11 +612,16 @@ async function loadDaily(){
   if(!rack||!(duration>0&&duration<=25*60*60*1000)||!Number.isFinite(date.getTime())){
    throw new Error('Invalid daily rack response');
   }
+  if(token&&token===readPlayer().token&&isPlayerName(challenge.displayName)){
+   try{savePlayer({token,displayName:challenge.displayName});}
+   catch{/* The puzzle can still open if browser storage becomes unavailable. */}
+  }
   dailyDeadline=Date.now()+duration;
   $('dailyDate').textContent=date.toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+' · Resets at midnight UK time';
   $('dailyDate').hidden=false;
   ready=true;
   start(rack,{mode:'daily',date:challenge.date,saved:readProgress('daily')});
+  dailyLoadId=null;
   $('gameLayout').hidden=false;
   $('loadingPanel').hidden=true;
   dailyTimer=setTimeout(refreshExpiredDaily,duration);

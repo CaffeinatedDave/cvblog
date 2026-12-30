@@ -121,6 +121,57 @@ def rack_scores(rack):
     return scores.score_words(rack, dictionary_words())
 
 
+def request_json(event):
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body, validate=True)
+    return json.loads(body)
+
+
+def is_event_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value) is not None
+
+
+def player_event(player_key, day, event_key, kind, now):
+    return {
+        "player": player_key,
+        "attemptKey": day + "#" + event_key,
+        "date": day,
+        "eventType": kind,
+        "receivedAt": now.astimezone(timezone.utc).isoformat(timespec="milliseconds"),
+    }
+
+
+def load_puzzle(event, now):
+    token = player_token(event)
+    if not token:
+        return json_response(401, {"error": "A valid player credential is required"})
+    if len(event.get("body") or "") > 1024:
+        return json_response(413, {"error": "Puzzle load request is too large"})
+    try:
+        payload = request_json(event)
+    except ValueError:
+        return json_response(400, {"error": "Invalid puzzle load request"})
+    load_id = payload.get("loadId") if isinstance(payload, dict) else None
+    if not is_event_id(load_id):
+        return json_response(400, {"error": "A valid load ID is required"})
+    challenge = current_challenge(now, os.environ["DAILY_SEED"])
+    display_name, _ = players.register_player(players.player_store(), token)
+    if display_name is None:
+        return json_response(503, {"error": "A player name could not be reserved. Try again."})
+    player_key = players.key_for_token(token)
+    row = player_event(player_key, challenge["date"], "load#" + load_id, "load", now)
+    try:
+        saved = scores.save_score(
+            scores.score_store(), challenge["date"], player_key, display_name, challenge["rack"], set(), None, row,
+        )
+    except scores.RackChanged:
+        return json_response(409, {"error": "The daily rack has changed"})
+    if saved is None:
+        return json_response(503, {"error": "The player could not join today's leaderboard. Try again."})
+    return json_response(200, {**challenge, "displayName": display_name})
+
+
 def submit_score(event, now):
     token = player_token(event)
     if not token:
@@ -129,15 +180,16 @@ def submit_score(event, now):
     if len(body) > 96_000:
         return json_response(413, {"error": "Submission is too large"})
     try:
-        if event.get("isBase64Encoded"):
-            body = base64.b64decode(body, validate=True)
-        payload = json.loads(body)
-    except (ValueError, UnicodeError):
+        payload = request_json(event)
+    except ValueError:
         return json_response(400, {"error": "Invalid submission"})
     if not isinstance(payload, dict) or not isinstance(payload.get("words"), list):
         return json_response(400, {"error": "A list of words is required"})
     if any(not isinstance(word, str) or not re.fullmatch(r"[A-Z]{2,10}", word) for word in payload["words"]):
         return json_response(400, {"error": "A submission contains an invalid word"})
+    attempt_id = payload.get("attemptId")
+    if "attemptId" in payload and not is_event_id(attempt_id):
+        return json_response(400, {"error": "Invalid submission ID"})
     player_key = players.key_for_token(token)
     display_name = players.player_store().find_name(player_key)
     if not display_name:
@@ -147,8 +199,12 @@ def submit_score(event, now):
         return json_response(409, {"error": "The daily rack has changed"})
     playable = rack_scores(challenge["rack"])
     words = set(payload["words"])
+    attempt = None
+    if attempt_id:
+        attempt = player_event(player_key, challenge["date"], attempt_id, "submit", now)
+        attempt["wordsFound"] = len(words)
     try:
-        saved = scores.save_score(scores.score_store(), challenge["date"], player_key, display_name, challenge["rack"], words, playable)
+        saved = scores.save_score(scores.score_store(), challenge["date"], player_key, display_name, challenge["rack"], words, playable, attempt)
     except scores.UnplayableWords:
         return json_response(422, {"error": "A submitted word cannot be played on this rack"})
     except scores.RackChanged:
@@ -169,6 +225,10 @@ def handler(event, _context):
         if method != "POST":
             return json_response(405, {"error": "Method not allowed"}, {"Allow": "POST"})
         return submit_score(event, datetime.now(timezone.utc))
+    if path == "/loads":
+        if method != "POST":
+            return json_response(405, {"error": "Method not allowed"}, {"Allow": "POST"})
+        return load_puzzle(event, datetime.now(timezone.utc))
     if path != "/":
         return json_response(404, {"error": "Unknown endpoint"})
     if method != "GET":

@@ -114,7 +114,7 @@ def standings(score, state, possible_words):
         "bestScore": best_score,
         "wordsFound": count,
         "displayName": score["displayName"],
-        "possibleWords": possible_words,
+        "possibleWords": int(state.get("possibleWords", possible_words)),
         "rank": higher + 1,
         "higherScoringPlayers": higher,
         "totalPlayers": int(sum(score_totals.values())),
@@ -122,19 +122,24 @@ def standings(score, state, possible_words):
     }
 
 
-def save_score(store, day, player_key, display_name, rack, words, playable):
-    for attempt in range(7):
+def save_score(store, day, player_key, display_name, rack, words, playable, attempt=None):
+    # A load joins the leaderboard with no words and does not need the answer set.
+    possible_words = len(playable) if playable is not None else None
+    recorded = False
+    for retry in range(7):
         try:
             previous, state = store.read(day, player_key)
             if any(item and item["rack"] != rack for item in (previous, state)):
                 raise RackChanged()
-            if not words <= playable.keys():
+            if playable is not None and not words <= playable.keys():
                 raise UnplayableWords()
 
             new_words = words - set(previous["words"]) if previous else words
             current_ranking = state and state.get("rankingVersion") == RANKING_VERSION
-            if current_ranking and previous and not new_words:
-                return standings(previous, state, len(playable))
+            if current_ranking and previous and (recorded or not new_words):
+                if attempt and not recorded:
+                    store.record_attempt(attempt)
+                return previous if possible_words is None else standings(previous, state, possible_words)
 
             if previous:
                 best_score = max(int(previous["bestScore"]), max((playable[word] for word in new_words), default=0))
@@ -160,18 +165,23 @@ def save_score(store, day, player_key, display_name, rack, words, playable):
                 next_state = initial_leaderboard(day, rack, existing_scores)
                 next_state = update_leaderboard(next_state, None, score)
             next_state["revision"] = state["revision"] + 1 if state else 1
-            store.write(score, previous, next_state, state)
-            return standings(score, next_state, len(playable))
+            if possible_words is not None:
+                next_state.setdefault("possibleWords", possible_words)
+            store.write(score, previous, next_state, state, None if recorded else attempt)
+            return score if possible_words is None else standings(score, next_state, possible_words)
         except ScoreConflict:
-            if attempt < 6:
-                sleep(uniform(0.005, 0.02) * (attempt + 1))
+            if attempt and store.has_attempt(attempt):
+                recorded = True
+            elif retry < 6:
+                sleep(uniform(0.005, 0.02) * (retry + 1))
     return None
 
 
 class DynamoScoreStore:
-    def __init__(self, client, table_name, serializer, deserializer):
+    def __init__(self, client, table_name, attempts_table, serializer, deserializer):
         self.client = client
         self.table_name = table_name
+        self.attempts_table = attempts_table
         self.serializer = serializer
         self.deserializer = deserializer
 
@@ -227,11 +237,35 @@ class DynamoScoreStore:
             )
         return {"Put": request}
 
-    def write(self, score, previous, state, old_state):
-        self.transaction(self.client.transact_write_items, [
+    def attempt_put(self, attempt):
+        return {
+            "TableName": self.attempts_table,
+            "Item": self.serialize(attempt),
+            "ConditionExpression": "attribute_not_exists(#attemptKey)",
+            "ExpressionAttributeNames": {"#attemptKey": "attemptKey"},
+        }
+
+    def record_attempt(self, attempt):
+        try:
+            self.client.put_item(**self.attempt_put(attempt))
+        except self.client.exceptions.ConditionalCheckFailedException:
+            pass  # Network retries reuse the original attempt identifier.
+
+    def has_attempt(self, attempt):
+        return bool(self.client.get_item(
+            TableName=self.attempts_table,
+            Key=self.serialize({key: attempt[key] for key in ("player", "attemptKey")}),
+            ConsistentRead=True,
+        ).get("Item"))
+
+    def write(self, score, previous, state, old_state, attempt):
+        items = [
             self.conditional_put(score, previous),
             self.conditional_put(state, old_state),
-        ])
+        ]
+        if attempt:
+            items.append({"Put": self.attempt_put(attempt)})
+        self.transaction(self.client.transact_write_items, items)
 
 
 @cache
@@ -239,5 +273,6 @@ def score_store():
     from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 
     return DynamoScoreStore(
-        dynamodb_client(), os.environ["SCORES_TABLE"], TypeSerializer(), TypeDeserializer(),
+        dynamodb_client(), os.environ["SCORES_TABLE"], os.environ["ATTEMPTS_TABLE"],
+        TypeSerializer(), TypeDeserializer(),
     )

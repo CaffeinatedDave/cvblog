@@ -42,6 +42,22 @@ Resources:
           KeyType: HASH
         - AttributeName: player
           KeyType: RANGE
+  Attempts:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: player
+          AttributeType: S
+        - AttributeName: attemptKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: player
+          KeyType: HASH
+        - AttributeName: attemptKey
+          KeyType: RANGE
   DailyRack:
     Type: AWS::Serverless::Function
     Properties:
@@ -60,6 +76,7 @@ Resources:
               Resource:
                 - !GetAtt Players.Arn
                 - !GetAtt Scores.Arn
+                - !GetAtt Attempts.Arn
             - Effect: Allow
               Action: dynamodb:Query
               Resource: !GetAtt Scores.Arn
@@ -68,6 +85,7 @@ Resources:
           DAILY_SEED: !Ref DailySeed
           PLAYERS_TABLE: !Ref Players
           SCORES_TABLE: !Ref Scores
+          ATTEMPTS_TABLE: !Ref Attempts
       FunctionUrlConfig:
         AuthType: NONE
         Cors:
@@ -84,3 +102,9 @@ Outputs:
   DailyURL:
     Description: Public endpoint for the current UK daily rack
     Value: !GetAtt DailyRackUrl.FunctionUrl
+  ScoresTable:
+    Description: DynamoDB table for full daily standings
+    Value: !Ref Scores
+  AttemptsTable:
+    Description: DynamoDB table for player submission history
+    Value: !Ref Attempts
