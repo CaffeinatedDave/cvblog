@@ -1,12 +1,12 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Read-only daily rack service for Letter Loom
+Description: Daily racks, player identities and validated Letter Loom scores
 
 Parameters:
   SiteOrigin:
     Type: String
     Default: https://caffeinateddave.com
-    Description: Origin allowed to read the daily rack from the browser
+    Description: Origin allowed to call Letter Loom from the browser
   DailySeed:
     Type: String
     NoEcho: true
@@ -14,6 +14,34 @@ Parameters:
     Description: Stable server-side seed used to select daily racks
 
 Resources:
+  Players:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+  Scores:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: date
+          AttributeType: S
+        - AttributeName: player
+          AttributeType: S
+      KeySchema:
+        - AttributeName: date
+          KeyType: HASH
+        - AttributeName: player
+          KeyType: RANGE
   DailyRack:
     Type: AWS::Serverless::Function
     Properties:
@@ -21,9 +49,24 @@ Resources:
       Runtime: python3.13
       Handler: app.handler
       Timeout: 5
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource:
+                - !GetAtt Players.Arn
+                - !GetAtt Scores.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !GetAtt Scores.Arn
       Environment:
         Variables:
           DAILY_SEED: !Ref DailySeed
+          PLAYERS_TABLE: !Ref Players
+          SCORES_TABLE: !Ref Scores
       FunctionUrlConfig:
         AuthType: NONE
         Cors:
@@ -31,6 +74,10 @@ Resources:
             - !Ref SiteOrigin
           AllowMethods:
             - GET
+            - POST
+          AllowHeaders:
+            - Authorization
+            - Content-Type
 
 Outputs:
   DailyURL:

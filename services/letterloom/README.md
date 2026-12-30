@@ -1,4 +1,4 @@
-# Letter Loom daily rack
+# Letter Loom service
 
 The Hugo page defaults to Daily. Practice and existing shared links work without the service. Deploy this directory independently if you want Daily to be available on the published site.
 
@@ -16,7 +16,7 @@ Run Hugo in another terminal.
 HUGO_PARAMS_LETTERLOOMDAILYURL=http://127.0.0.1:8765/ hugo server
 ```
 
-Open `/one-offs/letterloom/`. Run the packaged service tests with `make -C services/letterloom test`.
+Open `/one-offs/letterloom/`. The preview keeps player identities and scores in memory for the lifetime of the preview process. Run the packaged service tests with `make -C services/letterloom test`.
 
 ## Deploy independently to AWS
 
@@ -32,7 +32,7 @@ sam deploy --template-file template.yaml --stack-name letterloom-daily \
 
 Set `params.letterloomdailyurl` in `hugo.toml` to the `DailyURL` stack output and run Publish site. A non-empty GitHub repository Actions variable `LETTERLOOM_DAILY_URL` overrides that setting. Other Hugo hosts can use `HUGO_PARAMS_LETTERLOOMDAILYURL` at build time. The Pages workflow only builds and publishes Hugo. It has no AWS credentials or deployment step.
 
-The template creates a Lambda function with a read-only public function URL. See [SAM function URL configuration](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-functionurlconfig.html) and [SAM deployment options](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-cli-command-reference-sam-deploy.html).
+The template gives the Lambda function a public URL and creates on-demand DynamoDB tables for player identities and scores. Redeploy the existing stack to enable these endpoints at the same URL. See [SAM function URL configuration](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-functionurlconfig.html) and [SAM deployment options](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-cli-command-reference-sam-deploy.html).
 
 ## Daily contract
 
@@ -45,4 +45,18 @@ A GET returns the London date, the rack token, the next reset and the server tim
 | `endsAt` | ISO 8601 timestamp for the next UK midnight |
 | `serverTime` | ISO 8601 timestamp used to calculate the time until reset |
 
-Scoring is client-side. Daily results omit the solution word and show score percentile, the proportion of words found and the score distribution. The browser saves found words locally for the current daily date and rack. On reload it checks each word against the rack and dictionary and recalculates scores. The scoreboard is a mock-up. When real submissions are added, the server can validate submitted words against that day's rack before saving a score.
+Daily results omit the solution word and show the local score percentile, the proportion of words found and the score distribution. The browser saves found words locally for the current daily date and rack and revalidates them on reload. A successful submission shows the daily top five, your rank and the number of players who have submitted.
+
+## Player identities
+
+On **Get a player name**, the browser generates and saves a private credential and sends it as a bearer token to `POST /players`. Lambda picks a name such as `Bright Otter 4281` from curated lists. DynamoDB conditionally reserves the display name and records the player under a hash of the token in one transaction. Retrying registration with the same token returns the same name. The browser saves the display name locally for use on future days.
+
+Score writes look up the token hash and use the display name from the record. A display name is public and has no authority to update a score. An unauthenticated browser can register a fresh identity. Clearing local data or switching devices starts a new identity.
+
+## Score submission
+
+`POST /scores` accepts the player bearer token and JSON with `date`, `rack` and `words` (an array of uppercase words). It accepts scores for the current UK date and rack. Lambda validates every distinct word against the packaged ENABLE list and tile counts, then scores it using the slot bonuses. It caches the scored answer set by rack in each warm Lambda instance. The response includes the player's saved count and best score, the total possible words, their rank, the count of players ahead, the top five and the number of players that day. Top entries expose the display name, best score and word count, plus an indicator for the submitting player.
+
+DynamoDB stores one score per player and UK date, plus one leaderboard item for each date. The leaderboard item stores the top five and sparse counts grouped by best score, then by exact word count. It stores only combinations that players occupy. An improved submission merges validated words with the player's saved words, moves their histogram entry, and updates the top five in the same DynamoDB transaction as the player record. Unchanged submissions return the standings without writing. The first submission on a date or after a ranking format upgrade rebuilds the leaderboard if needed from the existing scores for that rack.
+
+Ranks use best word score first and number of words found second. Within one rack, word count and completion percentage give the same ordering. A player's rank is one plus the number of players with a higher best score or with the same best score and more words. Players who match on both measures share a rank, and display names determine which five rows to show when a tie crosses the cutoff. A valid submitted word could still have been found by a solver. The endpoint checks eligibility and scoring.

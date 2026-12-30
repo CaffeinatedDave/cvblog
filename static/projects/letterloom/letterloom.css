@@ -612,19 +612,27 @@ html[data-theme="dark"] .letterloom {
   text-align: center;
 }
 
-.letterloom .scoreboard-preview {
+.letterloom .scoreboard {
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
-.letterloom .scoreboard-preview h3 {
+.letterloom .scoreboard h3 {
   margin: 0;
   font-size: 1.15rem;
 }
 
-.letterloom .scoreboard-preview p {
+.letterloom .scoreboard p {
   margin: 4px 0 12px;
+}
+
+.letterloom :is(#playerStatus, #scoreStatus):empty {
+  margin: 0;
+}
+
+.letterloom :is(#registerPlayer, #retryScore) {
+  margin-bottom: 8px;
 }
 
 .letterloom .scoreboard-table {
@@ -643,7 +651,7 @@ html[data-theme="dark"] .letterloom {
   border-bottom: 1px solid var(--line);
 }
 
-.letterloom .scoreboard-table tbody tr:last-child {
+.letterloom .scoreboard-table .current-player {
   background: var(--bg);
 }
 

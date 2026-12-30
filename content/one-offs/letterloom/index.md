@@ -47,17 +47,17 @@ scripts:
  <section id="result" class="game result final-result" hidden aria-labelledby="result-title">
    <div class="result-heading"><h2 id="result-title" tabindex="-1">Round complete</h2><button class="primary" id="reload" type="button">New letters</button></div>
    <div id="resultContent"></div>
-   <section class="scoreboard-preview" id="scoreboardPreview" aria-labelledby="scoreboardTitle" hidden>
-     <h3 id="scoreboardTitle">Daily scoreboard preview</h3>
-     <p class="minor">Example rankings. Submissions aren’t saved yet.</p>
-     <div class="scoreboard-table">
+   <section class="scoreboard" id="scoreboard" aria-labelledby="scoreboardTitle" hidden>
+     <h3 id="scoreboardTitle">Daily leaderboard</h3>
+     <button id="registerPlayer" class="secondary" type="button" hidden>Get a player name</button>
+     <p id="playerStatus" class="minor" role="status"></p>
+     <p id="scoreStatus" class="minor" role="status"></p>
+     <button id="retryScore" class="secondary" type="button" hidden>Retry saving score</button>
+     <div class="scoreboard-table" id="leaderboard" hidden>
+       <p class="minor" id="leaderboardTotal"></p>
        <table>
          <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Best score</th><th scope="col">Words found</th></tr></thead>
-         <tbody>
-           <tr><td>1</td><th scope="row">Example player 1</th><td>38</td><td>64</td></tr>
-           <tr><td>2</td><th scope="row">Example player 2</th><td>34</td><td>57</td></tr>
-           <tr><td>—</td><th scope="row">You</th><td id="previewScore"></td><td id="previewWords"></td></tr>
-         </tbody>
+         <tbody id="leaderboardRows"></tbody>
        </table>
      </div>
    </section>

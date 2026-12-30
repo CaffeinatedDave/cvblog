@@ -1,4 +1,4 @@
-"""Select the current UK daily rack for the public, read-only Lambda URL."""
+"""Serve the current UK daily rack and register anonymous players."""
 
 import base64
 import hmac
@@ -12,6 +12,9 @@ from functools import cache, lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import players
+import scores
+
 LONDON = ZoneInfo("Europe/London")
 VOWELS = frozenset("AEIOU")
 BAG = Counter(dict(zip(
@@ -22,10 +25,15 @@ WORD_LIST = Path(__file__).with_name("enable.txt")
 
 
 @cache
+def dictionary_words():
+    return tuple(word for word in WORD_LIST.read_text(encoding="ascii").splitlines() if re.fullmatch(r"[A-Z]{2,10}", word))
+
+
+@cache
 def eligible_words():
     words = []
-    for word in WORD_LIST.read_text(encoding="ascii").splitlines():
-        if re.fullmatch(r"[A-Z]{8}", word) and 1 <= sum(c in VOWELS for c in word) <= 5:
+    for word in dictionary_words():
+        if len(word) == 8 and 1 <= sum(c in VOWELS for c in word) <= 5:
             if all(count <= min(2, BAG[letter]) for letter, count in Counter(word).items()):
                 words.append(word)
     return words
@@ -79,14 +87,85 @@ def current_challenge(now, seed):
     }
 
 
+def json_response(status, payload, extra_headers=None):
+    headers = {"Content-Type": "application/json", "Cache-Control": "no-store"}
+    if extra_headers:
+        headers.update(extra_headers)
+    return {"statusCode": status, "headers": headers, "body": json.dumps(payload)}
+
+
+def player_token(event):
+    authorization = (event.get("headers") or {}).get("authorization", "")
+    match = re.fullmatch(r"Bearer ([a-f0-9]{64})", authorization)
+    return match[1] if match else None
+
+
+def register(event):
+    token = player_token(event)
+    if not token:
+        return json_response(401, {"error": "A valid player credential is required"})
+    display_name, created = players.register_player(players.player_store(), token)
+    if display_name is None:
+        return json_response(503, {"error": "A player name could not be reserved. Try again."})
+    return json_response(201 if created else 200, {"displayName": display_name})
+
+
+@lru_cache(maxsize=2)
+def rack_scores(rack):
+    return scores.score_words(rack, dictionary_words())
+
+
+def submit_score(event, now):
+    token = player_token(event)
+    if not token:
+        return json_response(401, {"error": "A valid player credential is required"})
+    body = event.get("body") or ""
+    if len(body) > 96_000:
+        return json_response(413, {"error": "Submission is too large"})
+    try:
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body, validate=True)
+        payload = json.loads(body)
+    except (ValueError, UnicodeError):
+        return json_response(400, {"error": "Invalid submission"})
+    if not isinstance(payload, dict) or not isinstance(payload.get("words"), list):
+        return json_response(400, {"error": "A list of words is required"})
+    if any(not isinstance(word, str) or not re.fullmatch(r"[A-Z]{2,10}", word) for word in payload["words"]):
+        return json_response(400, {"error": "A submission contains an invalid word"})
+    player_key = players.key_for_token(token)
+    display_name = players.player_store().find_name(player_key)
+    if not display_name:
+        return json_response(403, {"error": "A registered player is required"})
+    challenge = current_challenge(now, os.environ["DAILY_SEED"])
+    if payload.get("date") != challenge["date"] or payload.get("rack") != challenge["rack"]:
+        return json_response(409, {"error": "The daily rack has changed"})
+    playable = rack_scores(challenge["rack"])
+    words = set(payload["words"])
+    try:
+        saved = scores.save_score(scores.score_store(), challenge["date"], player_key, display_name, challenge["rack"], words, playable)
+    except scores.UnplayableWords:
+        return json_response(422, {"error": "A submitted word cannot be played on this rack"})
+    except scores.RackChanged:
+        return json_response(409, {"error": "The daily rack has changed"})
+    if saved is None:
+        return json_response(503, {"error": "The score could not be saved. Try again."})
+    return json_response(200, saved)
+
+
 def handler(event, _context):
     method = event.get("requestContext", {}).get("http", {}).get("method")
-    headers = {"Content-Type": "application/json", "Cache-Control": "no-store"}
+    path = event.get("rawPath", "/").rstrip("/") or "/"
+    if path == "/players":
+        if method != "POST":
+            return json_response(405, {"error": "Method not allowed"}, {"Allow": "POST"})
+        return register(event)
+    if path == "/scores":
+        if method != "POST":
+            return json_response(405, {"error": "Method not allowed"}, {"Allow": "POST"})
+        return submit_score(event, datetime.now(timezone.utc))
+    if path != "/":
+        return json_response(404, {"error": "Unknown endpoint"})
     if method != "GET":
-        return {
-            "statusCode": 405,
-            "headers": {**headers, "Allow": "GET"},
-            "body": json.dumps({"error": "Method not allowed"}),
-        }
+        return json_response(405, {"error": "Method not allowed"}, {"Allow": "GET"})
     payload = current_challenge(datetime.now(timezone.utc), os.environ["DAILY_SEED"])
-    return {"statusCode": 200, "headers": headers, "body": json.dumps(payload)}
+    return json_response(200, payload)

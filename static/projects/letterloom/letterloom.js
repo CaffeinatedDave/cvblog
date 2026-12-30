@@ -158,7 +158,8 @@ const rackEl=$('rack'),slotsEl=$('slots'),feedback=$('feedback'),result=$('resul
 const searchParams=new URLSearchParams(window.location.search);
 const dailyMode=searchParams.get('mode')!=='practice'&&!searchParams.has('rack')&&!searchParams.has('letters');
 const dailyURL=$('letterloom-config').dataset.dailyUrl;
-let dailyDeadline=0,dailyTimer;
+const playerStorageKey='letterloom.player.v1';
+let dailyDeadline=0,dailyTimer,dailySubmission;
 let progress;
 let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,lastAdded=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
 const getTile=id=>tiles.find(t=>t.id===id);
@@ -342,13 +343,15 @@ function finish(){
  $('playScreen').hidden=true;$('rulesBtn').hidden=true;
  $('result-title').textContent=dailyMode?'Daily results':hunt.complete?'Every word found!':'Round complete';
  if(dailyMode){
-  $('previewScore').textContent=hunt.foundWords()[0]?.points??0;
-  $('previewWords').textContent=fmt(hunt.count);
+  const found=hunt.foundWords();
+  dailySubmission={date:progress.date,rack:progress.rack,words:found.map(entry=>entry.word)};
+  $('leaderboard').hidden=true;
  }else{
   resultContent.before($('rackShare'));
  }
  renderResults();result.hidden=false;
  $('result-title').focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'});
+ if(dailyMode)uploadDailyScore();
 }
 for(const container of [rackEl,slotsEl]){
  container.addEventListener('click',e=>{const btn=e.target.closest('[data-tile]');if(btn&&performance.now()>suppressClickUntil&&!locked)toggle(Number(btn.dataset.tile),e.detail===0)});
@@ -387,6 +390,7 @@ $('reload').addEventListener('click',()=>{
  if(dailyMode){
   if(refreshExpiredDaily())return;
   locked=false;
+  dailySubmission=null;
   result.hidden=true;
   $('playScreen').hidden=false;
   $('rulesBtn').hidden=false;
@@ -430,8 +434,110 @@ function refreshExpiredDaily(){
  return true;
 }
 
+function isPlayerName(name){
+ return typeof name==='string'&&/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9][0-9]{3}$/.test(name);
+}
+function readPlayer(){
+ try{
+  const player=JSON.parse(window.localStorage.getItem(playerStorageKey));
+  if(typeof player?.token==='string'&&/^[a-f0-9]{64}$/.test(player.token)){
+   return {token:player.token,displayName:isPlayerName(player.displayName)?player.displayName:null};
+  }
+ }catch{
+  // Storage may be disabled or the saved data may be unreadable.
+ }
+ return {};
+}
+function renderPlayer(displayName){
+ $('registerPlayer').hidden=!!displayName||!dailyURL;
+}
+function renderLeaderboard(saved){
+ const rows=[...saved.top];
+ if(!rows.some(row=>row.isCurrentPlayer))rows.push({...saved,isCurrentPlayer:true});
+ const entries=rows.map(row=>{
+  const tr=document.createElement('tr');
+  const rank=document.createElement('td');
+  const player=document.createElement('th');
+  const bestScore=document.createElement('td');
+  const words=document.createElement('td');
+  rank.textContent=fmt(row.rank);
+  player.scope='row';
+  player.textContent=row.displayName+(row.isCurrentPlayer?' (you)':'');
+  bestScore.textContent=fmt(row.bestScore);
+  tr.classList.toggle('current-player',row.isCurrentPlayer);
+  const pct=saved.possibleWords?row.wordsFound/saved.possibleWords*100:0;
+  words.textContent=percentage(pct,row.wordsFound===saved.possibleWords);
+  tr.append(rank,player,bestScore,words);
+  return tr;
+ });
+ $('leaderboardRows').replaceChildren(...entries);
+ const total=saved.totalPlayers;
+ $('leaderboardTotal').textContent=fmt(total)+(total===1?' player today':' players today')+' · Ranked by best score, then words found';
+ $('leaderboard').hidden=false;
+}
+async function uploadDailyScore(){
+ const submission=dailySubmission;
+ if(!submission||refreshExpiredDaily())return;
+ const status=$('scoreStatus'),retry=$('retryScore');
+ const player=readPlayer();
+ retry.hidden=true;
+ if(!player.displayName){
+  status.textContent='Get a player name to save this score.';
+  return;
+ }
+ status.textContent='Saving your score…';
+ try{
+  const response=await fetch(new URL('scores',dailyURL),{
+   method:'POST',headers:{Authorization:'Bearer '+player.token,'Content-Type':'application/json'},
+   body:JSON.stringify(submission),signal:AbortSignal.timeout(8000)
+  });
+  if(dailySubmission!==submission)return;
+  if(response.status===409){
+   status.textContent='This rack is no longer accepting scores.';
+   return;
+  }
+  if(!response.ok)throw new Error('Score upload failed (HTTP '+response.status+')');
+  const saved=await response.json();
+  if(dailySubmission!==submission)return;
+  renderLeaderboard(saved);
+  status.textContent='Score saved.';
+ }catch{
+  if(dailySubmission!==submission)return;
+  status.textContent='Couldn’t save your score. You can try again.';
+  retry.hidden=false;
+ }
+}
+async function registerPlayer(){
+ const button=$('registerPlayer'),status=$('playerStatus');
+ const player=readPlayer();
+ if(player.displayName){renderPlayer(player.displayName);uploadDailyScore();return;}
+ button.disabled=true;
+ status.textContent='Getting your player name…';
+ try{
+  const token=player.token??Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  // Save the credential before the request so a retry can recover the same name.
+  window.localStorage.setItem(playerStorageKey,JSON.stringify({token}));
+  const url=new URL('players',dailyURL);
+  const response=await fetch(url,{
+   method:'POST',headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(8000)
+  });
+  if(!response.ok)throw new Error('Player registration failed (HTTP '+response.status+')');
+  const {displayName}=await response.json();
+  if(!isPlayerName(displayName))throw new Error('Invalid player name');
+  window.localStorage.setItem(playerStorageKey,JSON.stringify({token,displayName}));
+  renderPlayer(displayName);
+  status.textContent='Player name saved in this browser.';
+  uploadDailyScore();
+ }catch{
+  status.textContent='Couldn’t save a player name. Check that browser storage is enabled and try again.';
+ }finally{
+  button.disabled=false;
+ }
+}
+
 async function loadDaily(){
  clearTimeout(dailyTimer);
+ dailySubmission=null;
  ready=false;
  cleanDrag();
  result.hidden=true;
@@ -476,7 +582,10 @@ if(dailyMode){
  $('gameLayout').hidden=true;
  $('endRound').textContent='Submit';
  $('reload').textContent='Back to puzzle';
- $('scoreboardPreview').hidden=false;
+ $('scoreboard').hidden=false;
+ renderPlayer(readPlayer().displayName);
+ $('registerPlayer').addEventListener('click',registerPlayer);
+ $('retryScore').addEventListener('click',uploadDailyScore);
  $('roundRules').textContent='Submit to see your best-score percentile, how many words you found and the score distribution. You can go back to find more words and submit again. A new puzzle starts at midnight UK time.';
  $('retryDaily').addEventListener('click',loadDaily);
  document.addEventListener('visibilitychange',refreshExpiredDaily);
