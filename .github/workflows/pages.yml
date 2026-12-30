@@ -35,8 +35,12 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Build
         env:
-          HUGO_PARAMS_LETTERLOOMDAILYURL: ${{ vars.LETTERLOOM_DAILY_URL }}
-        run: hugo --cleanDestinationDir --ignoreCache --minify --baseURL "${{ steps.pages.outputs.base_url }}/"
+          LETTERLOOM_DAILY_URL: ${{ vars.LETTERLOOM_DAILY_URL }}
+        run: |
+          if [[ -n "$LETTERLOOM_DAILY_URL" ]]; then
+            export HUGO_PARAMS_LETTERLOOMDAILYURL="$LETTERLOOM_DAILY_URL"
+          fi
+          hugo --cleanDestinationDir --ignoreCache --minify --baseURL "${{ steps.pages.outputs.base_url }}/"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

@@ -30,7 +30,7 @@ sam deploy --template-file template.yaml --stack-name letterloom-daily \
   --parameter-overrides "DailySeed=${LETTERLOOM_DAILY_SEED}" "SiteOrigin=https://caffeinateddave.com"
 ```
 
-Set the GitHub repository Actions variable `LETTERLOOM_DAILY_URL` to the `DailyURL` stack output and rerun Publish site. For other Hugo hosts, set `HUGO_PARAMS_LETTERLOOMDAILYURL` at build time. The Pages workflow only builds and publishes Hugo. It has no AWS credentials or deployment step.
+Set `params.letterloomdailyurl` in `hugo.toml` to the `DailyURL` stack output and run Publish site. A non-empty GitHub repository Actions variable `LETTERLOOM_DAILY_URL` overrides that setting. Other Hugo hosts can use `HUGO_PARAMS_LETTERLOOMDAILYURL` at build time. The Pages workflow only builds and publishes Hugo. It has no AWS credentials or deployment step.
 
 The template creates a Lambda function with a read-only public function URL. See [SAM function URL configuration](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-functionurlconfig.html) and [SAM deployment options](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-cli-command-reference-sam-deploy.html).
 
