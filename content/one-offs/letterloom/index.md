@@ -10,8 +10,14 @@ scripts:
 ---
 
 <div class="letterloom">
+ {{< letterloom-config >}}
+ <nav class="loom-modes" aria-label="Letter Loom modes">
+   <a id="dailyMode" href="?">Daily</a>
+   <a id="practiceMode" href="?mode=practice">Practice</a>
+ </nav>
+ <p class="minor loom-day" id="dailyDate" hidden></p>
  <div id="playScreen">
- <div class="game-layout">
+ <div class="game-layout" id="gameLayout">
  <section class="game" id="playBoard" aria-label="Word game">
    <div class="game-head"><div><span class="eyebrow">Your word</span><div id="wordLength" class="minor">0 of 10 tiles used</div></div><div class="score" aria-live="polite"><span class="eyebrow">Score</span><strong id="score">0</strong><span class="score-unit">pts</span></div></div>
    <div class="slots" id="slots" aria-label="Your word, drop letters here"></div>
@@ -33,14 +39,31 @@ scripts:
    <button class="secondary finish-round" id="endRound" type="button" disabled>Finish round</button>
  </aside>
  </div>
- <div class="below" id="loadingPanel"><div class="minor" id="loadStatus" role="status">Loading word list…</div></div>
+ <div class="below" id="loadingPanel">
+   <div class="minor" id="loadStatus" role="status">Loading word list…</div>
+   <button class="secondary" type="button" id="retryDaily" hidden>Retry daily rack</button>
+ </div>
  </div>
  <section id="result" class="game result final-result" hidden aria-labelledby="result-title">
    <div class="result-heading"><h2 id="result-title" tabindex="-1">Round complete</h2><button class="primary" id="reload" type="button">New letters</button></div>
    <div id="resultContent"></div>
+   <section class="scoreboard-preview" id="scoreboardPreview" aria-labelledby="scoreboardTitle" hidden>
+     <h3 id="scoreboardTitle">Daily scoreboard preview</h3>
+     <p class="minor">Example rankings. Submissions aren’t saved yet.</p>
+     <div class="scoreboard-table">
+       <table>
+         <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Best score</th><th scope="col">Words found</th></tr></thead>
+         <tbody>
+           <tr><td>1</td><th scope="row">Example player 1</th><td>38</td><td>64</td></tr>
+           <tr><td>2</td><th scope="row">Example player 2</th><td>34</td><td>57</td></tr>
+           <tr><td>—</td><th scope="row">You</th><td id="previewScore"></td><td id="previewWords"></td></tr>
+         </tbody>
+       </table>
+     </div>
+   </section>
  </section>
 <footer class="game-footer"><span>[Prototype]</span><button class="footer-link" id="creditsBtn" type="button">Word list &amp; credits</button></footer>
-<dialog id="rules"><div class="dialog-top"><h2>How to play</h2><button class="close" aria-label="Close">×</button></div><ol><li>Start with a shuffled rack.</li><li>Drag or tap tiles to build a word. Drag them to reorder, or tap a placed tile to return it. You can also type letters and use Backspace.</li><li>Each tile has a point value. DL doubles the letter on that slot; TL triples it. Words start at position one, so the order of letters matters. Words must contain at least two letters and appear in our word list.</li><li>Valid words are added to your list automatically. Keep adding, removing or rearranging tiles to discover more words, or use Clear to return all tiles to the rack. Each word counts once.</li></ol><p>Keep finding words until you are done. Finish round reveals your best score percentile (including ties), the percentage of words you found, the best available word and the score distribution. Finding every possible word finishes the round automatically. You can start with new letters after finishing.</p><button class="primary dismiss">Got it</button></dialog>
+<dialog id="rules"><div class="dialog-top"><h2>How to play</h2><button class="close" aria-label="Close">×</button></div><ol><li>Start with a shuffled rack.</li><li>Drag or tap tiles to build a word. Drag them to reorder, or tap a placed tile to return it. You can also type letters and use Backspace.</li><li>Each tile has a point value. DL doubles the letter on that slot; TL triples it. Words start at position one, so the order of letters matters. Words must contain at least two letters and appear in our word list.</li><li>Valid words are added to your list automatically. Keep adding, removing or rearranging tiles to discover more words, or use Clear to return all tiles to the rack. Each word counts once.</li></ol><p id="roundRules">Keep finding words until you are done. Finish round reveals your best score percentile (including ties), the percentage of words you found, the best available word and the score distribution. Finding every possible word finishes the round automatically. You can start with new letters after finishing.</p><button class="primary dismiss">Got it</button></dialog>
 <dialog id="credits"><div class="dialog-top"><h2>Word list &amp; credits</h2><button class="close" aria-label="Close">×</button></div><p>Letter Loom uses the ENABLE (Enhanced North American Benchmark Lexicon) public-domain word list, credited to M. Cooper, Alan Beale and contributors.</p><p>We include entries of 2–10 ASCII letters. ENABLE is primarily North American English and includes some obscure and potentially offensive words.</p><p><a href="https://github.com/dolph/dictionary/blob/master/enable1.txt" target="_blank" rel="noopener">Word list source</a> · <a href="https://docs.oracle.com/cloud/latest/big-data-discovery-cloud/BDDLG/cl_aspell_english_word_list.htm" target="_blank" rel="noopener">Public-domain notice</a></p><p>Letter Loom is an independent word game, with original tile weights and visual design.</p><button class="primary dismiss">Close</button></dialog>
 <!--
 ENABLE (Enhanced North American Benchmark Lexicon)

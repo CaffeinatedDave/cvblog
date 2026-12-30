@@ -22,6 +22,30 @@ html[data-theme="dark"] .letterloom {
   display: none !important;
 }
 
+.letterloom .loom-modes {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.letterloom .loom-modes a {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.letterloom .loom-modes a[aria-current="page"] {
+  border-color: var(--loom-primary);
+  background: var(--loom-primary);
+  color: var(--loom-primary-ink);
+}
+
+.letterloom .loom-day {
+  margin: 0 0 12px;
+}
+
 .letterloom button {
   color: inherit;
   font: inherit;
@@ -329,6 +353,10 @@ html[data-theme="dark"] .letterloom {
 }
 
 .letterloom .below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   padding: 12px 0;
 }
 
@@ -582,6 +610,41 @@ html[data-theme="dark"] .letterloom {
 .letterloom .chart-units {
   margin-top: 6px;
   text-align: center;
+}
+
+.letterloom .scoreboard-preview {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.letterloom .scoreboard-preview h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.letterloom .scoreboard-preview p {
+  margin: 4px 0 12px;
+}
+
+.letterloom .scoreboard-table {
+  overflow-x: auto;
+}
+
+.letterloom .scoreboard-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.letterloom .scoreboard-table :is(th, td) {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.letterloom .scoreboard-table tbody tr:last-child {
+  background: var(--bg);
 }
 
 @media (max-width: 780px) {

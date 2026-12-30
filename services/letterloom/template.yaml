@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Read-only daily rack service for Letter Loom
+
+Parameters:
+  SiteOrigin:
+    Type: String
+    Default: https://caffeinateddave.com
+    Description: Origin allowed to read the daily rack from the browser
+  DailySeed:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Stable server-side seed used to select daily racks
+
+Resources:
+  DailyRack:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/
+      Runtime: python3.13
+      Handler: app.handler
+      Timeout: 5
+      Environment:
+        Variables:
+          DAILY_SEED: !Ref DailySeed
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - !Ref SiteOrigin
+          AllowMethods:
+            - GET
+
+Outputs:
+  DailyURL:
+    Description: Public endpoint for the current UK daily rack
+    Value: !GetAtt DailyRackUrl.FunctionUrl
