@@ -3,7 +3,7 @@ locale = "en-gb"
 title = "Dave Chaston"
 
 [params]
-  assetVersion = "20261231-3"
+  assetVersion = "20261231-5"
   letterloomdailyurl = "https://rnqo2gaz54s3apiz6ksylbdpya0dqvmw.lambda-url.eu-west-2.on.aws/"
   description = "CV, portfolio, and musings."
   author = "Dave Chaston"
