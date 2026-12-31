@@ -6,7 +6,11 @@
   --loom-tile-ink: #0e4749;
   --loom-tile-edge: color-mix(in srgb, var(--sky) 65%, var(--loom-tile-ink));
   --loom-slot-line: color-mix(in srgb, var(--muted) 60%, var(--panel));
-  --loom-danger: #9e3825;
+  --loom-percent: #b94400;
+  --loom-valid-tile: #c0edd8;
+  --loom-valid-glow: #59a482;
+  --loom-invalid-tile: #f9d6d6;
+  --loom-invalid-glow: #c57979;
   font-size: 1rem;
 }
 
@@ -14,7 +18,7 @@ html[data-theme="dark"] .letterloom {
   --loom-score: var(--sky);
   --loom-primary: var(--sky);
   --loom-primary-ink: var(--loom-tile-ink);
-  --loom-danger: #ffc1a8;
+  --loom-percent: #ff8b47;
   color-scheme: dark;
 }
 
@@ -24,26 +28,36 @@ html[data-theme="dark"] .letterloom {
 
 .letterloom .loom-modes {
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 16px;
+  gap: 14px;
+  margin: 0;
 }
 
 .letterloom .loom-modes a {
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
+  padding-block: 8px;
   color: var(--text);
+  text-decoration: underline;
 }
 
 .letterloom .loom-modes a[aria-current="page"] {
-  border-color: var(--loom-primary);
-  background: var(--loom-primary);
-  color: var(--loom-primary-ink);
+  color: var(--loom-percent);
 }
 
-.letterloom .loom-day {
-  margin: 0 0 12px;
+.letterloom .daily-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin-bottom: 8px;
+}
+
+.letterloom .daily-meta p {
+  margin: 0;
+}
+
+.letterloom .daily-meta .footer-link {
+  padding-inline: 4px;
+  color: var(--loom-percent);
+  text-decoration: underline;
 }
 
 .letterloom button {
@@ -95,7 +109,7 @@ html[data-theme="dark"] .letterloom {
   font-size: 0.78rem;
 }
 
-.letterloom :is(.minor, .feedback, .score-unit, .hunt-best, .found-head, .found-empty) {
+.letterloom :is(.minor, .score-unit, .hunt-best, .found-head, .found-empty) {
   color: var(--muted);
   font-size: 0.88rem;
 }
@@ -106,7 +120,7 @@ html[data-theme="dark"] .letterloom {
   gap: 5px;
 }
 
-.letterloom :is(.score strong, .hunt-ratio, .hunt-best strong, .found-list strong, .result-points, .rank-value) {
+.letterloom :is(.score strong, .hunt-ratio, .hunt-best strong, .found-list strong) {
   color: var(--loom-score);
   font-variant-numeric: tabular-nums;
 }
@@ -249,17 +263,26 @@ html[data-theme="dark"] .letterloom {
   transform: translateY(3px);
 }
 
-.letterloom .feedback {
-  min-height: 24px;
-  margin: 8px 0;
+.letterloom .word-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
 }
 
-.letterloom .feedback.good {
-  color: var(--loom-score);
+.letterloom .rack-head {
+  margin-top: 18px;
 }
 
-.letterloom .feedback.error {
-  color: var(--loom-danger);
+.letterloom .word-valid .slot .tile {
+  background: var(--loom-valid-tile);
+  box-shadow: 0 2px 0 var(--loom-valid-glow), 0 0 7px var(--loom-valid-glow);
+}
+
+.letterloom .word-invalid .slot .tile {
+  background: var(--loom-invalid-tile);
+  box-shadow: 0 2px 0 var(--loom-invalid-glow), 0 0 7px var(--loom-invalid-glow);
 }
 
 .letterloom .controls {
@@ -267,6 +290,18 @@ html[data-theme="dark"] .letterloom {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 18px;
+}
+
+.letterloom .board-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.letterloom .board-footer .quiet {
+  margin-inline-start: auto;
 }
 
 .letterloom :is(.secondary, .primary, .quiet, .footer-link) {
@@ -362,6 +397,7 @@ html[data-theme="dark"] .letterloom {
 
 .letterloom .game-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -433,10 +469,6 @@ html[data-theme="dark"] .letterloom {
   gap: 4px 12px;
 }
 
-.letterloom .game-layout .rack-share {
-  margin-top: 12px;
-}
-
 .letterloom .result .rack-share {
   margin-bottom: 16px;
 }
@@ -447,15 +479,16 @@ html[data-theme="dark"] .letterloom {
   font-weight: 750;
 }
 
-.letterloom :is(.result-metrics, .result-grid) {
+.letterloom .result-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
 
-.letterloom :is(.result-metric, .result-card) {
+.letterloom .result-metric {
   display: grid;
+  align-content: start;
   gap: 4px;
   padding: 12px;
   border: 1px solid var(--line);
@@ -463,29 +496,29 @@ html[data-theme="dark"] .letterloom {
   background: var(--bg);
 }
 
-.letterloom .result-card.best {
-  border-color: var(--accent-dark);
-}
-
 .letterloom .result-metric h3 {
   margin: 0;
   font-size: 1rem;
 }
 
-.letterloom :is(.result-metric p, .results-bonuses, .chart-detail, .chart-units) {
+.letterloom :is(.result-metric p, .chart-detail, .chart-units) {
   margin: 0;
   color: var(--muted);
   font-size: 0.88rem;
 }
 
 .letterloom .rank-value {
+  color: var(--headers);
+  font-variant-numeric: tabular-nums;
   font-size: clamp(1.75rem, 7vw, 3.75rem);
   font-weight: 850;
   line-height: 1.1;
   letter-spacing: -0.045em;
 }
 
-.letterloom .result-word {
+.letterloom .result-metric .result-best {
+  color: var(--text);
+  font-weight: 750;
   overflow-wrap: anywhere;
 }
 
@@ -655,6 +688,40 @@ html[data-theme="dark"] .letterloom {
   background: var(--bg);
 }
 
+.letterloom .leaderboard-percent {
+  color: var(--loom-percent);
+  font-weight: 750;
+}
+
+.letterloom #history {
+  width: min(680px, calc(100% - 32px));
+}
+
+.letterloom .history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.letterloom .history-controls p {
+  margin: 0;
+  font-weight: 750;
+}
+
+.letterloom .history-table {
+  max-height: min(55vh, 480px);
+  overflow: auto;
+}
+
+.letterloom .history-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
 @media (max-width: 780px) {
   .letterloom .game-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -678,6 +745,11 @@ html[data-theme="dark"] .letterloom {
     right: 2px;
     bottom: 2px;
     font-size: 0.6rem;
+  }
+
+  .letterloom .history-controls p {
+    order: -1;
+    width: 100%;
   }
 }
 

@@ -154,7 +154,7 @@ function readSharedRack(searchParams){
 
 const $=id=>document.getElementById(id);
 const game=document.querySelector('.letterloom');
-const rackEl=$('rack'),slotsEl=$('slots'),feedback=$('feedback'),result=$('result'),resultContent=$('resultContent');
+const rackEl=$('rack'),slotsEl=$('slots'),result=$('result'),resultContent=$('resultContent');
 const searchParams=new URLSearchParams(window.location.search);
 const dailyMode=searchParams.get('mode')!=='practice'&&!searchParams.has('rack')&&!searchParams.has('letters');
 const dailyURL=$('letterloom-config').dataset.dailyUrl;
@@ -164,7 +164,7 @@ const submissionRetries=2;
 const retryableStatus=new Set([408,429,502,503,504]);
 let dailyDeadline=0,dailyTimer,dailySubmission,dailyLoadId,playerRegistration;
 let progress;
-let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,lastAdded=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
+let entries=[],tiles=[],order=[],placed=[],best=null,multipliers=Array(10).fill(1),playable=[],hunt=null,locked=false,ready=false,drag=null,suppressClickUntil=0;
 const getTile=id=>tiles.find(t=>t.id===id);
 const currentWord=()=>placed.map(id=>getTile(id).letter).join('');
 function tileButton(tile,inWord,multiplier=1){
@@ -183,22 +183,22 @@ function render(focusId=null){
   slotsEl.append(slot)
  }
  for(const id of order){const spot=document.createElement('div');spot.className='rack-place';spot.dataset.rack=id;if(!placed.includes(id))spot.append(tileButton(getTile(id),false));rackEl.append(spot)}
- const word=currentWord(),valid=hunt?.has(word);
- $('wordLength').textContent=placed.length+' of 10 tiles used';$('score').textContent=score(word,multipliers);
+ const word=currentWord(),check=ready&&word.length>=2,valid=check&&hunt.has(word);
+ $('score').textContent=score(word,multipliers);
  $('shuffle').disabled=!ready||locked||order.filter(id=>!placed.includes(id)).length<2;$('clear').disabled=!ready||locked||!word;
- feedback.className='feedback';
- if(locked){feedback.textContent='Round complete.';feedback.classList.add('good')}
- else if(!ready)feedback.textContent='Loading word list…';
- 
- else if(word.length<2)feedback.textContent='';
- else if(valid){feedback.textContent=lastAdded?.word===word?word+' found · '+lastAdded.points+' pts.':word+' is already in your list.';feedback.classList.add('good')}
- else{feedback.textContent=word+' is not in the word list.';feedback.classList.add('error')}
+ slotsEl.classList.toggle('word-valid',valid);
+ slotsEl.classList.toggle('word-invalid',check&&!valid);
+ $('wordStatus').textContent=check?(valid?'Valid word':'Invalid word'):'';
  if(focusId!==null)document.querySelector('[data-tile="'+focusId+'"]')?.focus({preventScroll:true});
 }
 function move(id,destination,index){
  if(refreshExpiredDaily()||locked||!ready||!getTile(id))return;
  const old=placed.indexOf(id);if(old!==-1)placed.splice(old,1);
  if(destination==='word')placed.splice(Math.max(0,Math.min(index??placed.length,placed.length)),0,id);
+ else if(index!==undefined&&order[index]!==id){
+  order.splice(order.indexOf(id),1);
+  order.splice(index,0,id);
+ }
  registerSelection();render();
 }
 function toggle(id,focus=false){if(placed.includes(id))move(id,'rack');else move(id,'word');if(focus&&!locked)document.querySelector('[data-tile="'+id+'"]')?.focus({preventScroll:true})}
@@ -224,7 +224,7 @@ function saveProgress(){
 
 function start(sharedRack,{mode='practice',date=null,saved}={}){
  if(!ready)return;
- const rack=newRack(entries,sharedRack);tiles=rack.tiles;best=rack.best;multipliers=rack.multipliers;playable=rack.playable;hunt=createHunt(playable);lastAdded=null;order=tiles.map(t=>t.id);placed=[];locked=false;
+ const rack=newRack(entries,sharedRack);tiles=rack.tiles;best=rack.best;multipliers=rack.multipliers;playable=rack.playable;hunt=createHunt(playable);order=tiles.map(t=>t.id);placed=[];locked=false;
  progress={mode,date,rack:encodeRack(tiles,multipliers)};
  restoreWords(saved);
  saveProgress();
@@ -236,7 +236,7 @@ function start(sharedRack,{mode='practice',date=null,saved}={}){
   $('shareLink').href=shareURL.href;
   $('shareStatus').textContent='';
   const rackShare=$('rackShare');
-  $('playBoard').append(rackShare);
+  $('rulesBtn').before(rackShare);
   rackShare.hidden=false;
  }
  result.hidden=true;resultContent.replaceChildren();$('playScreen').hidden=false;$('rulesBtn').hidden=false;render();renderHunt();
@@ -264,12 +264,11 @@ function renderHunt(){
 }
 function registerSelection(){
  if(locked||!ready||!hunt)return;
- lastAdded=null;
  const added=hunt.add(currentWord());
  if(added.status!=='added')return;
  restoreWords(readProgress(progress.mode));
  saveProgress();
- lastAdded=added.entry;renderHunt();
+ renderHunt();
  if(hunt.complete&&!dailyMode)finish();
 }
 function percentage(value,complete){
@@ -328,17 +327,18 @@ function renderResults(){
   const value=document.createElement('strong');value.className='rank-value';value.textContent=pct;
   const text=document.createElement('p');text.textContent=description;item.append(title,value,text);return item;
  }
- summary.append(
-  metric('Best score percentile',percentage(stats.percentile,stats.higher===0),fmt(stats.atOrBelow)+' of '+fmt(stats.total)+' words scored at or below yours.'),
-  metric('Words found',percentage(found.length/stats.total*100,hunt.complete),fmt(found.length)+' of '+fmt(stats.total)+' possible words.')
- );
- const grid=document.createElement('div');grid.className='result-grid';
- const makeCard=(label,w,p,highlight)=>{const d=document.createElement('div');d.className='result-card'+(highlight?' best':'');const small=document.createElement('small');small.textContent=label;const strong=document.createElement('strong');strong.className='result-word';strong.textContent=w;const pts=document.createElement('span');pts.className='result-points';pts.textContent=p+' pts';d.append(small,strong,pts);return d};
- grid.append(makeCard('Your best word',word,points,false));
- if(!dailyMode)grid.append(makeCard('Best possible word',best.word,best.points,true));
+ const topScore=metric('Best score percentile',percentage(stats.percentile,stats.higher===0),fmt(stats.atOrBelow)+' of '+fmt(stats.total)+' words scored at or below yours.');
+ const bestFound=document.createElement('p');bestFound.className='result-best';
+ bestFound.textContent=highest?word+' · '+fmt(points)+' pts':word;
+ topScore.insertBefore(bestFound,topScore.lastElementChild);
+ if(!dailyMode){
+  const benchmark=document.createElement('p');
+  benchmark.textContent='Best possible: '+best.word+' · '+fmt(best.points)+' pts';
+  topScore.append(benchmark);
+ }
+ summary.append(topScore,metric('Words found',percentage(found.length/stats.total*100,hunt.complete),fmt(found.length)+' of '+fmt(stats.total)+' possible words.'));
  const groups=huntDistribution(playable,found);
- const bonusSummary=document.createElement('p');bonusSummary.className='results-bonuses';const labels=multipliers.flatMap((m,i)=>m>1?[(m===2?'DL':'TL')+' at position '+(i+1)]:[]);bonusSummary.textContent=labels.length?'Round bonuses: '+labels.join(' · '):'No letter bonuses this round.';
- resultContent.replaceChildren(summary,grid,bonusSummary,makeDistribution(groups,highest?points:null));
+ resultContent.replaceChildren(summary,makeDistribution(groups,highest?points:null));
 }
 function finish(){
  if(refreshExpiredDaily()||locked||!ready||!hunt)return;
@@ -383,14 +383,17 @@ document.addEventListener('pointerup',e=>{
  if(!moved)return;suppressClickUntil=performance.now()+400;e.preventDefault();
  if(slot)move(id,'word',Number(slot.dataset.slot));
  else if(wordArea)move(id,'word');
- else if(rack)move(id,'rack');
+ else if(rack){
+  const place=target.closest('[data-rack]');
+  move(id,'rack',place?order.indexOf(Number(place.dataset.rack)):undefined);
+ }
 });
 document.addEventListener('pointercancel',cleanDrag);
 $('shuffle').addEventListener('click',()=>{
  const unused=order.filter(id=>!placed.includes(id));for(let i=unused.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[unused[i],unused[j]]=[unused[j],unused[i]]}
  order=order.map(id=>placed.includes(id)?id:unused.shift());render();
 });
-$('clear').addEventListener('click',()=>{placed=[];lastAdded=null;render()});$('endRound').addEventListener('click',finish);
+$('clear').addEventListener('click',()=>{placed=[];render()});$('endRound').addEventListener('click',finish);
 $('reload').addEventListener('click',()=>{
  if(dailyMode){
   if(refreshExpiredDaily())return;
@@ -453,29 +456,95 @@ function readPlayer(){
  }
  return {};
 }
-function renderLeaderboard(saved){
- const rows=[...saved.top];
- if(!rows.some(row=>row.isCurrentPlayer))rows.push({...saved,isCurrentPlayer:true});
- const entries=rows.map(row=>{
+function leaderboardRows(rows,possibleWords){
+ return rows.map(row=>{
   const tr=document.createElement('tr');
   const rank=document.createElement('td');
   const player=document.createElement('th');
   const bestScore=document.createElement('td');
   const words=document.createElement('td');
+  words.className='leaderboard-percent';
   rank.textContent=fmt(row.rank);
   player.scope='row';
   player.textContent=row.displayName+(row.isCurrentPlayer?' (you)':'');
   bestScore.textContent=fmt(row.bestScore);
   tr.classList.toggle('current-player',row.isCurrentPlayer);
-  const pct=saved.possibleWords?row.wordsFound/saved.possibleWords*100:0;
-  words.textContent=percentage(pct,row.wordsFound===saved.possibleWords);
+  const pct=possibleWords?row.wordsFound/possibleWords*100:0;
+  words.textContent=percentage(pct,row.wordsFound===possibleWords);
   tr.append(rank,player,bestScore,words);
   return tr;
  });
- $('leaderboardRows').replaceChildren(...entries);
+}
+function renderLeaderboard(saved){
+ const rows=[...saved.top];
+ if(!rows.some(row=>row.isCurrentPlayer))rows.push({...saved,isCurrentPlayer:true});
+ $('leaderboardRows').replaceChildren(...leaderboardRows(rows,saved.possibleWords));
  const total=saved.totalPlayers;
- $('leaderboardTotal').textContent=fmt(total)+(total===1?' player today':' players today')+' · Ranked by best score, then words found';
+ $('leaderboardTotal').textContent=fmt(total)+(total===1?' player today':' players today');
  $('leaderboard').hidden=false;
+}
+
+const historyDialog=$('history');
+const historyStart='2026-12-30';
+let historyDate,historyRequest;
+function puzzleLabel(day){
+ const date=new Date(day+'T12:00:00Z');
+ const number=(date-Date.parse(historyStart+'T12:00:00Z'))/86400000+1;
+ const dayOfMonth=date.getUTCDate();
+ const ordinal=new Intl.PluralRules('en-GB',{type:'ordinal'}).select(dayOfMonth);
+ const suffix={one:'st',two:'nd',few:'rd',other:'th'}[ordinal];
+ const month=date.toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+ return 'Puzzle '+number+': '+dayOfMonth+suffix+' '+month;
+}
+function shiftDay(day,by){
+ const date=new Date(day+'T12:00:00Z');
+ date.setUTCDate(date.getUTCDate()+by);
+ return date.toISOString().slice(0,10);
+}
+async function showPastLeaderboard(day){
+ historyDate=day;
+ $('historyDate').textContent=puzzleLabel(day);
+ $('historyPrevious').disabled=day<=historyStart;
+ $('historyNext').disabled=day>=progress.date;
+ $('historyTable').hidden=true;
+ $('historyRows').replaceChildren();
+ $('historyStatus').textContent='Loading leaderboard…';
+ historyRequest?.abort();
+ const request=new AbortController();
+ historyRequest=request;
+ const url=new URL('leaderboard',dailyURL);
+ url.searchParams.set('date',day);
+ const {token}=readPlayer();
+ try{
+  const response=await fetch(url,{
+   headers:token?{Authorization:'Bearer '+token}:{},
+   signal:AbortSignal.any([request.signal,AbortSignal.timeout(8000)])
+  });
+  if(!response.ok)throw new Error('Past leaderboard request failed');
+  const data=await response.json();
+  if(historyRequest!==request||!historyDialog.open)return;
+  if(!data.totalPlayers){
+   $('historyStatus').textContent='No scores available for this day.';
+   return;
+  }
+  $('historyRows').replaceChildren(...leaderboardRows(data.rows,data.possibleWords));
+  $('historyStatus').textContent=fmt(data.totalPlayers)+(data.totalPlayers===1?' player':' players');
+  $('historyTable').hidden=false;
+  $('historyTable').scrollTop=0;
+ }catch{
+  if(historyRequest===request&&historyDialog.open)$('historyStatus').textContent='Couldn’t load this leaderboard. Close and reopen to try again.';
+ }
+}
+if(dailyURL){
+ $('historyBtn').addEventListener('click',()=>{
+  const yesterday=shiftDay(progress.date,-1);
+  historyDialog.showModal();
+  showPastLeaderboard(yesterday<historyStart?historyStart:yesterday);
+ });
+ $('historyPrevious').addEventListener('click',()=>{if(historyDate>historyStart)showPastLeaderboard(shiftDay(historyDate,-1));});
+ $('historyNext').addEventListener('click',()=>{if(historyDate<progress.date)showPastLeaderboard(shiftDay(historyDate,1));});
+ historyDialog.querySelector('.close').addEventListener('click',()=>historyDialog.close());
+ historyDialog.addEventListener('close',()=>historyRequest?.abort());
 }
 async function fetchSubmission(path,options,onRetry,stillActive=()=>true){
  const url=new URL(path,dailyURL);
@@ -531,7 +600,7 @@ async function uploadDailyScore(){
   const saved=await response.json();
   if(dailySubmission!==submission)return;
   renderLeaderboard(saved);
-  status.textContent='Score saved.';
+  status.textContent='';
  }catch{
   if(dailySubmission!==submission)return;
   status.textContent='Couldn’t save your score. You can try again.';
@@ -594,7 +663,7 @@ async function loadDaily(){
  result.hidden=true;
  $('playScreen').hidden=false;
  $('gameLayout').hidden=true;
- $('dailyDate').hidden=true;
+ $('dailyMeta').hidden=true;
  $('loadingPanel').hidden=false;
  $('retryDaily').hidden=true;
  $('loadStatus').textContent='Loading the daily rack…';
@@ -617,10 +686,11 @@ async function loadDaily(){
    catch{/* The puzzle can still open if browser storage becomes unavailable. */}
   }
   dailyDeadline=Date.now()+duration;
-  $('dailyDate').textContent=date.toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+' · Resets at midnight UK time';
-  $('dailyDate').hidden=false;
+  $('dailyDate').textContent=puzzleLabel(challenge.date);
   ready=true;
   start(rack,{mode:'daily',date:challenge.date,saved:readProgress('daily')});
+  $('dailyMeta').hidden=challenge.date<historyStart;
+  if(historyDialog.open)$('historyNext').disabled=historyDate>=challenge.date;
   dailyLoadId=null;
   $('gameLayout').hidden=false;
   $('loadingPanel').hidden=true;
@@ -655,6 +725,6 @@ try{
  }else{
   ready=true;resumePractice();$('loadingPanel').hidden=true;
  }
-}catch(error){console.error(error);ready=false;$('loadStatus').textContent='Word list could not load. Refresh the page to retry.';feedback.textContent='Unable to start the game.';feedback.classList.add('error')}
+}catch(error){console.error(error);ready=false;$('loadStatus').textContent='Word list could not load. Refresh the page to retry.'}
 
 })();

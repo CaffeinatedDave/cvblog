@@ -74,3 +74,5 @@ Each daily Submit sends an attempt ID. The service records a `submit` event with
 - **One player's loads and submissions over a range of UK dates.** In the table from `AttemptsTable`, query the `player` partition using the same opaque key as the player's score records. Restrict the `attemptKey` sort key with `BETWEEN YYYY-MM-DD# AND YYYY-MM-DD#~`, using the first and last dates respectively. Follow pagination and sort by `receivedAt`. Load keys contain `#load#`, while submission keys remain `date#UUID`. Older rows without an event type are submissions.
 
 Midnight starts a new score partition and a new browser round. Prior scores and attempt records remain in their tables. The same browser identity links the player across dates.
+
+The leaderboard modal uses `GET /leaderboard?date=YYYY-MM-DD` for one UK date at a time, from 30 December 2026 through the current UK date. It opens on yesterday when that date is in range. The response includes up to 100 ranked rows and the requesting player's row when their bearer credential matches a score outside those rows. It returns display names, points, word counts and ranks.

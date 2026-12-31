@@ -7,7 +7,7 @@ import os
 import random
 import re
 from collections import Counter
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from functools import cache, lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,6 +16,7 @@ import players
 import scores
 
 LONDON = ZoneInfo("Europe/London")
+LEADERBOARD_START = date(2026, 12, 30)
 VOWELS = frozenset("AEIOU")
 BAG = Counter(dict(zip(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -172,6 +173,33 @@ def load_puzzle(event, now):
     return json_response(200, {**challenge, "displayName": display_name})
 
 
+def past_leaderboard(event, now):
+    day = (event.get("queryStringParameters") or {}).get("date", "")
+    try:
+        requested = date.fromisoformat(day)
+    except (ValueError, TypeError):
+        return json_response(400, {"error": "A leaderboard date is required"})
+    if day != requested.isoformat() or not LEADERBOARD_START <= requested <= now.astimezone(LONDON).date():
+        return json_response(400, {"error": "Choose a UK puzzle date from 30 December 2026 through today"})
+
+    token = player_token(event)
+    player_key = players.key_for_token(token) if token else None
+    store = scores.score_store()
+    entries = list(store.day_scores(day))
+    possible = 0
+    if entries:
+        state = store.day_state(day)
+        rack = state.get("rack", entries[0]["rack"])
+        entries = [entry for entry in entries if entry["rack"] == rack]
+        possible = state.get("possibleWords")
+        if possible is None:
+            possible = len(rack_scores(rack))
+    return json_response(200, {
+        "date": day, "rows": scores.historical_rows(entries, player_key),
+        "totalPlayers": len(entries), "possibleWords": int(possible),
+    })
+
+
 def submit_score(event, now):
     token = player_token(event)
     if not token:
@@ -229,6 +257,10 @@ def handler(event, _context):
         if method != "POST":
             return json_response(405, {"error": "Method not allowed"}, {"Allow": "POST"})
         return load_puzzle(event, datetime.now(timezone.utc))
+    if path == "/leaderboard":
+        if method != "GET":
+            return json_response(405, {"error": "Method not allowed"}, {"Allow": "GET"})
+        return past_leaderboard(event, datetime.now(timezone.utc))
     if path != "/":
         return json_response(404, {"error": "Unknown endpoint"})
     if method != "GET":

@@ -2,7 +2,7 @@
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import app
 from scores import ScoreConflict
@@ -36,6 +36,9 @@ class MemoryScoreStore:
     def day_scores(self, day):
         return (score for (score_day, _), score in self.scores.items() if score_day == day)
 
+    def day_state(self, day):
+        return self.leaderboards.get(day, {})
+
     def has_attempt(self, attempt):
         return (attempt["player"], attempt["attemptKey"]) in self.attempts
 
@@ -66,8 +69,10 @@ class DailyPreview(BaseHTTPRequestHandler):
 
     def dispatch(self):
         length = int(self.headers.get("Content-Length", 0))
+        url = urlsplit(self.path)
         response = app.handler({
-            "rawPath": urlsplit(self.path).path,
+            "rawPath": url.path,
+            "queryStringParameters": dict(parse_qsl(url.query)),
             "headers": {name.lower(): value for name, value in self.headers.items()},
             "requestContext": {"http": {"method": self.command}},
             "body": self.rfile.read(length),

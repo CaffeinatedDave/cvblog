@@ -49,8 +49,29 @@ def top_entry(score):
     return {key: score[key] for key in ("player", "displayName", "bestScore", "wordsFound")}
 
 
+def leader_order(row):
+    return -row["bestScore"], -row["wordsFound"], row["displayName"]
+
+
 def sort_top(entries):
-    return sorted(entries, key=lambda row: (-row["bestScore"], -row["wordsFound"], row["displayName"]))[:TOP_LIMIT]
+    return sorted(entries, key=leader_order)[:TOP_LIMIT]
+
+
+def historical_rows(entries, player_key):
+    rows = []
+    rank = 0
+    previous = None
+    for position, entry in enumerate(sorted(entries, key=leader_order), 1):
+        result = int(entry["bestScore"]), int(entry["wordsFound"])
+        if result != previous:
+            rank, previous = position, result
+        current = entry["player"] == player_key
+        if position <= 100 or current:
+            rows.append({
+                "displayName": entry["displayName"], "bestScore": result[0], "wordsFound": result[1],
+                "rank": rank, "isCurrentPlayer": current,
+            })
+    return rows
 
 
 def shift_bucket(histogram, score, delta):
@@ -224,6 +245,14 @@ class DynamoScoreStore:
             if not response.get("LastEvaluatedKey"):
                 return
             params["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+    def day_state(self, day):
+        response = self.client.get_item(
+            TableName=self.table_name,
+            Key=self.serialize({"date": day, "player": LEADERBOARD_KEY}),
+            ConsistentRead=True,
+        )
+        return self.deserialize(response.get("Item", {}))
 
     def conditional_put(self, new_item, old_item):
         request = {"TableName": self.table_name, "Item": self.serialize(new_item)}

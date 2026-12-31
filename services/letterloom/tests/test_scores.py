@@ -25,7 +25,10 @@ class MemoryStore:
 
     def day_scores(self, day):
         self.bootstrap_reads += 1
-        return list(self.players.values())
+        return [score for score in self.players.values() if score.get("date") == day]
+
+    def day_state(self, day):
+        return self.state if self.state and self.state["date"] == day else {}
 
     def has_attempt(self, attempt):
         return (attempt["player"], attempt["attemptKey"]) in self.attempts
@@ -66,6 +69,41 @@ class ScoreTests(unittest.TestCase):
         }
         response = app.submit_score(event, datetime(2026, 12, 30, tzinfo=timezone.utc))
         return response["statusCode"], json.loads(response["body"])
+
+    def test_past_leaderboard_includes_only_top_100_and_current_player(self):
+        day = "2026-12-30"
+        current = app.players.key_for_token("a" * 64)
+        for index in range(105):
+            key = f"player#{index}" if index < 104 else current
+            points = 50 if index < 103 else 10
+            self.store.players[key] = {
+                "date": day, "rack": RACK, "player": key, "displayName": f"Player {index:03}",
+                "bestScore": points, "wordsFound": 1,
+            }
+        self.store.state = {"date": day, "rack": RACK, "possibleWords": 321}
+        event = {"queryStringParameters": {"date": day}, "headers": {"authorization": "Bearer " + "a" * 64}}
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+        response = app.past_leaderboard(event, now)
+        payload = json.loads(response["body"])
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual((payload["totalPlayers"], payload["possibleWords"]), (105, 321))
+        self.assertEqual(len(payload["rows"]), 101)
+        self.assertEqual(payload["rows"][99]["displayName"], "Player 099")
+        self.assertEqual(payload["rows"][-1], {"rank": 104, "displayName": "Player 104", "bestScore": 10, "wordsFound": 1, "isCurrentPlayer": True})
+        self.assertNotIn(current, response["body"])
+        event.pop("headers")
+        self.assertEqual(len(json.loads(app.past_leaderboard(event, now)["body"])["rows"]), 100)
+
+    def test_leaderboard_accepts_today_in_the_uk_and_rejects_dates_outside_history(self):
+        # During BST, 23:30 UTC belongs to the following UK calendar day.
+        now = datetime(2027, 7, 1, 23, 30, tzinfo=timezone.utc)
+        event = {"queryStringParameters": {"date": "2027-07-03"}}
+        self.assertEqual(app.past_leaderboard(event, now)["statusCode"], 400)
+        event["queryStringParameters"]["date"] = "2026-12-29"
+        self.assertEqual(app.past_leaderboard(event, now)["statusCode"], 400)
+        event["queryStringParameters"]["date"] = "2027-07-02"
+        payload = json.loads(app.past_leaderboard(event, now)["body"])
+        self.assertEqual(payload, {"date": "2027-07-02", "rows": [], "totalPlayers": 0, "possibleWords": 0})
 
     def test_recalculates_score_and_deduplicates_words(self):
         status, payload = self.submit(["CAT", "CAT", "DOG"], displayName="Other", bestScore=9999)
