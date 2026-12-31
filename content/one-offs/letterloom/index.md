@@ -23,14 +23,15 @@ scripts:
    <span class="word-status" id="wordStatus" role="status"></span>
    <div class="rack-head"><span class="eyebrow">Your tiles</span></div>
    <div class="rack" id="rack" aria-label="Available letters"></div>
-   <div class="controls"><button class="secondary" id="shuffle" type="button"><span aria-hidden="true">⤨</span> Shuffle</button><button class="secondary" id="clear" type="button"><span aria-hidden="true">↺</span> Clear</button></div>
-   <div class="board-footer">
-     <div class="rack-share" id="rackShare" hidden>
-       <a id="shareLink">Share this rack</a>
-       <button id="copyShareLink" class="secondary" type="button">Copy link</button>
-       <span id="shareStatus" class="minor" role="status"></span>
-     </div>
+   <div class="controls">
+     <button class="secondary" id="shuffle" type="button"><span aria-hidden="true">⤨</span> Shuffle</button>
+     <button class="secondary" id="clear" type="button"><span aria-hidden="true">↺</span> Clear</button>
      <button class="quiet" id="rulesBtn" type="button" hidden>How to play</button>
+   </div>
+   <div class="rack-share" id="rackShare" hidden>
+     <a id="shareLink">Share this rack</a>
+     <button id="copyShareLink" class="secondary" type="button">Copy link</button>
+     <span id="shareStatus" class="minor" role="status"></span>
    </div>
  </section>
  <aside class="hunt-panel" aria-labelledby="hunt-title">

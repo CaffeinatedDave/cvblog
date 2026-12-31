@@ -172,7 +172,7 @@ function tileButton(tile,inWord,multiplier=1){
  const letter=document.createElement('span');letter.className='letter';letter.textContent=tile.letter;
  const value=document.createElement('span');value.className='value';value.textContent=tile.points*multiplier;btn.append(letter,value);return btn;
 }
-function render(focusId=null){
+function render(){
  if(drag)cleanDrag();
  slotsEl.replaceChildren();rackEl.replaceChildren();
  for(let i=0;i<10;i++){
@@ -190,7 +190,39 @@ function render(focusId=null){
  slotsEl.classList.toggle('word-valid',valid);
  slotsEl.classList.toggle('word-invalid',check&&!valid);
  $('wordStatus').textContent=check?(valid?'Valid word':'Invalid word'):'';
- if(focusId!==null)document.querySelector('[data-tile="'+focusId+'"]')?.focus({preventScroll:true});
+}
+const sparksPerTile=11;
+const sparkDurationMs=1200;
+const maxSparkDelayMs=45;
+function burstWord(){
+ if(locked||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const board=$('playBoard');
+ const bounds=board.getBoundingClientRect();
+ board.querySelector('.word-sparks')?.remove();
+ const burst=document.createElement('div');
+ burst.className='word-sparks';
+ burst.setAttribute('aria-hidden','true');
+ for(const tile of slotsEl.querySelectorAll('.tile')){
+  const rect=tile.getBoundingClientRect();
+  const x=rect.left+rect.width/2-bounds.left-board.clientLeft;
+  const y=rect.top+rect.height/2-bounds.top-board.clientTop;
+  const phase=Math.random()*Math.PI*2;
+  for(let i=0;i<sparksPerTile;i++){
+   const spark=document.createElement('span');
+   const angle=phase+i*Math.PI*2/sparksPerTile;
+   const distance=(24+Math.random()*25)*Math.min(1,rect.width/40+0.35);
+   spark.style.left=x+'px';
+   spark.style.top=y+'px';
+   spark.style.setProperty('--spark-x',Math.cos(angle)*distance+'px');
+   spark.style.setProperty('--spark-y',Math.sin(angle)*distance+'px');
+   spark.style.setProperty('--spark-angle',angle+'rad');
+   spark.style.animationDuration=(sparkDurationMs*(0.7+Math.random()*0.3))+'ms';
+   spark.style.animationDelay=(Math.random()*maxSparkDelayMs)+'ms';
+   burst.append(spark);
+  }
+ }
+ board.append(burst);
+ setTimeout(()=>burst.remove(),sparkDurationMs+maxSparkDelayMs+45);
 }
 function arrangeTiles(id,destination,index){
  const nextPlaced=placed.filter(tile=>tile!==id);
@@ -205,7 +237,9 @@ function arrangeTiles(id,destination,index){
 function move(id,destination,index=destination==='word'?placed.length:undefined){
  if(refreshExpiredDaily()||locked||!ready||!getTile(id))return;
  ({placed,order}=arrangeTiles(id,destination,index));
- registerSelection();render();
+ const discovery=registerSelection();
+ render();
+ if(discovery)burstWord();
 }
 function toggle(id,focus=false){if(placed.includes(id))move(id,'rack');else move(id,'word');if(focus&&!locked)document.querySelector('[data-tile="'+id+'"]')?.focus({preventScroll:true})}
 
@@ -242,7 +276,7 @@ function start(sharedRack,{mode='practice',date=null,saved}={}){
   $('shareLink').href=shareURL.href;
   $('shareStatus').textContent='';
   const rackShare=$('rackShare');
-  $('rulesBtn').before(rackShare);
+  $('playBoard').append(rackShare);
   rackShare.hidden=false;
  }
  result.hidden=true;resultContent.replaceChildren();$('playScreen').hidden=false;$('rulesBtn').hidden=false;render();renderHunt();
@@ -257,25 +291,28 @@ function resumePractice(){
  start(rack,{mode,saved});
 }
 const fmt=n=>n.toLocaleString('en-GB');
-function renderHunt(){
+function renderHunt(discovery){
  const found=hunt?.foundWords()??[],count=found.length;
  $('foundRatio').textContent=fmt(count);
  $('huntBest').textContent=count?found[0].points+' pts':'—';
  $('foundEmpty').hidden=count>0;
  const list=$('foundList');list.replaceChildren();
  for(const entry of found){
-  const li=document.createElement('li');const w=document.createElement('span');w.className='found-word';w.textContent=entry.word;const points=document.createElement('strong');points.textContent=entry.points;li.append(w,points);list.append(li);
+  const li=document.createElement('li');
+  if(entry.word===discovery)li.className='found-discovery';
+  const w=document.createElement('span');w.className='found-word';w.textContent=entry.word;const points=document.createElement('strong');points.textContent=entry.points;li.append(w,points);list.append(li);
  }
  $('endRound').disabled=!ready||locked;
 }
 function registerSelection(){
- if(locked||!ready||!hunt)return;
+ if(locked||!ready||!hunt)return false;
  const added=hunt.add(currentWord());
- if(added.status!=='added')return;
+ if(added.status!=='added')return false;
  restoreWords(readProgress(progress.mode));
  saveProgress();
- renderHunt();
+ renderHunt(added.entry.word);
  if(hunt.complete&&!dailyMode)finish();
+ return true;
 }
 function percentage(value,complete){
  return Math.min(complete?100:99.9,Math.round(value*10)/10).toLocaleString('en-GB',{maximumFractionDigits:1})+'%';

@@ -289,6 +289,64 @@ html[data-theme="dark"] .letterloom {
   box-shadow: 0 2px 0 var(--loom-valid-glow), 0 0 7px var(--loom-valid-glow);
 }
 
+.letterloom #playBoard {
+  position: relative;
+}
+
+.letterloom .word-sparks {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow: clip;
+  overflow-clip-margin: 8px;
+  pointer-events: none;
+}
+
+.letterloom .word-sparks span {
+  position: absolute;
+  width: 8px;
+  height: 3px;
+  border-radius: 999px;
+  background: currentColor;
+  color: var(--headers);
+  box-shadow: 0 0 5px currentColor;
+  animation: loom-spark-flight 800ms cubic-bezier(0.12, 0.62, 0.24, 1) both;
+}
+
+.letterloom .word-sparks span:nth-child(even) {
+  color: #ffb243;
+}
+
+.letterloom .word-sparks span:nth-child(3n) {
+  width: 4px;
+  height: 4px;
+  color: #fff2bf;
+}
+
+@keyframes loom-spark-flight {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--spark-angle)) scale(0.65); }
+  25% { opacity: 1; }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--spark-x)), calc(-50% + var(--spark-y))) rotate(var(--spark-angle)) scale(0.25);
+  }
+}
+
+.letterloom .found-list .found-discovery {
+  animation: loom-found-highlight 950ms ease-out both;
+}
+
+@keyframes loom-found-highlight {
+  0%, 25% {
+    background-color: color-mix(in srgb, var(--headers) 30%, var(--bg));
+    box-shadow: inset 3px 0 var(--headers);
+  }
+  100% {
+    background-color: var(--bg);
+    box-shadow: inset 0 0 transparent;
+  }
+}
+
 .letterloom .word-invalid .slot .tile {
   background: var(--loom-invalid-tile);
   box-shadow: 0 2px 0 var(--loom-invalid-glow), 0 0 7px var(--loom-invalid-glow);
@@ -296,20 +354,15 @@ html[data-theme="dark"] .letterloom {
 
 .letterloom .controls {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   margin-top: 18px;
 }
 
-.letterloom .board-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.letterloom .game-layout .rack-share {
   margin-top: 10px;
 }
 
-.letterloom .board-footer .quiet {
+.letterloom .controls .quiet {
   margin-inline-start: auto;
 }
 
@@ -746,6 +799,14 @@ html[data-theme="dark"] .letterloom {
     gap: 3px;
   }
 
+  .letterloom .controls {
+    gap: 4px;
+  }
+
+  .letterloom .controls button {
+    padding-inline: 6px;
+  }
+
   .letterloom :is(.slot, .rack-place, .tile) {
     border-radius: 4px;
   }
@@ -765,5 +826,13 @@ html[data-theme="dark"] .letterloom {
 @media (prefers-reduced-motion: reduce) {
   .letterloom .tile {
     transition: none;
+  }
+
+  .letterloom .word-sparks {
+    display: none;
+  }
+
+  .letterloom .found-list .found-discovery {
+    animation: none;
   }
 }
